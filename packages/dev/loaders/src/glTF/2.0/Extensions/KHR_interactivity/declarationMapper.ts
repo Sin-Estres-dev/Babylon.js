@@ -1,41 +1,52 @@
 /* eslint-disable @typescript-eslint/naming-convention */
-import type { IKHRInteractivity_Declaration, IKHRInteractivity_Graph, IKHRInteractivity_Node } from "babylonjs-gltf2interface";
+import { type IKHRInteractivity_Declaration, type IKHRInteractivity_Graph, type IKHRInteractivity_Node } from "babylonjs-gltf2interface";
 import { FlowGraphBlockNames } from "core/FlowGraph/Blocks/flowGraphBlockNames";
 import { Logger } from "core/Misc/logger";
-import type { ISerializedFlowGraphBlock, ISerializedFlowGraphContext } from "core/FlowGraph/typeDefinitions";
-import type { InteractivityEvent, InteractivityGraphToFlowGraphParser } from "./interactivityGraphParser";
-import type { IGLTF } from "../../glTFLoaderInterfaces";
+import { type ISerializedFlowGraphBlock, type ISerializedFlowGraphContext } from "core/FlowGraph/typeDefinitions";
+import { type InteractivityEvent, type InteractivityGraphToFlowGraphParser } from "./interactivityGraphParser";
+import { type IGLTF } from "../../glTFLoaderInterfaces";
 import { FlowGraphTypes, getAnimationTypeByFlowGraphType } from "core/FlowGraph/flowGraphRichTypes";
 
-interface IGLTFToFlowGraphMappingObject<I = any, O = any> {
+// Per-block runaway-loop guard for KHR_interactivity for-loops. Interactivity assets may run large
+// finite loops (e.g. the math/random Monte Carlo conformance asset iterates 10k times), so this is
+// set above the FlowGraphForLoopBlock process-wide default while staying low enough that the guard is
+// still meaningful — every iteration runs a full synchronous sub-graph, so a much larger value (and
+// especially nested loops) could lock the main thread before the guard trips. Applied per for-loop
+// block via the flow/for extraProcessor rather than by mutating the shared static.
+const InteractivityForLoopMaxIterations = 20000;
+
+interface IGLTFToFlowGraphMappingObject {
     /**
      * The name of the property in the FlowGraph block.
      */
     name: string;
+
     /**
      * The type of the property in the glTF specs.
      * If not provided will be inferred.
      */
     gltfType?: string;
+
     /**
      * The type of the property in the FlowGraph block.
      * If not defined it equals the glTF type.
      */
     flowGraphType?: string;
+
     /**
      * A function that transforms the data from the glTF to the FlowGraph block.
      */
-    dataTransformer?: (data: I[], parser: InteractivityGraphToFlowGraphParser) => O[];
+    dataTransformer?: (data: any, parser: InteractivityGraphToFlowGraphParser) => any;
+
+    /**
+     * If the property can contain multiple values.
+     */
+    isArray?: boolean;
+
     /**
      * If the property is in the options passed to the constructor of the block.
      */
     inOptions?: boolean;
-
-    /**
-     * If the property is a pointer to a value.
-     * This will add an extra JsonPointerParser block to the graph.
-     */
-    isPointer?: boolean;
 
     /**
      * If the property is an index to a value.
@@ -53,9 +64,25 @@ interface IGLTFToFlowGraphMappingObject<I = any, O = any> {
     /**
      * Used in configuration values. If defined, this will be the default value, if no value is provided.
      */
-    defaultValue?: O;
+    defaultValue?: any;
+
+    /**
+     * When the input value comes from a connection (an upstream node output) rather than a literal,
+     * the parse-time {@link dataTransformer} cannot run. If this is `true`, the importer inserts a
+     * runtime multiply block that scales the connected value by the animation target fps, converting
+     * a KHR animation time (seconds) into Babylon animation frames. Literal values keep using the
+     * {@link dataTransformer}. Used by `animation/start` / `animation/stopAt` time inputs, which may
+     * be fed by a `pointer/get` (e.g. the read-only `maxTime` animation pointer).
+     */
+    convertConnectedTimeToFrames?: boolean;
 }
 
+/**
+ * Description of how a KHR_interactivity declaration (op such as
+ * `pointer/get`, `event/onSelect`, `math/add`) maps to one or more
+ * FlowGraph blocks. Used by {@link InteractivityGraphToFlowGraphParser}
+ * to translate the source glTF graph into the serialized FlowGraph form.
+ */
 export interface IGLTFToFlowGraphMapping {
     /**
      * The type of the FlowGraph block(s).
@@ -137,6 +164,7 @@ export interface IGLTFToFlowGraphMapping {
      * Note that this function can also modify the node, if needed.
      *
      * @param gltfBlock the glTF node to validate
+     * @param interactivityGraph the interactivity graph
      * @param glTFObject the glTF object
      * @returns true if validated, false if not.
      */
@@ -148,9 +176,12 @@ export interface IGLTFToFlowGraphMapping {
      * Returning more than one block will usually happen when a json pointer was provided.
      *
      * @param gltfBlock the glTF node
+     * @param declaration the declaration object
      * @param mapping the mapping object
-     * @param arrays the arrays of the interactivity object
-     * @param serializedObjects the serialized object
+     * @param parser the interactivity graph parser
+     * @param serializedObjects the serialized objects
+     * @param context the serialized flow graph context
+     * @param globalGLTF the global gltf object
      * @returns an array of serialized nodes that will be added to the graph.
      */
     extraProcessor?: (
@@ -245,6 +276,10 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
     "event/onStart": {
         blocks: [FlowGraphBlockNames.SceneReadyEvent],
         outputs: {
+            values: {
+                // KHR_interactivity `ref event` output (the event reference).
+                event: { name: "event" },
+            },
             flows: {
                 out: { name: "done" },
             },
@@ -256,6 +291,8 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
         outputs: {
             values: {
                 timeSinceLastTick: { name: "deltaTime", gltfType: "number" /*, dataTransformer: (time: number) => time / 1000*/ },
+                // KHR_interactivity `ref event` output (the event reference).
+                event: { name: "event" },
             },
             flows: {
                 out: { name: "done" },
@@ -271,7 +308,7 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
                 throw new Error("Receive event should have a single configuration object, the event itself");
             }
             const eventConfiguration = gltfBlock.configuration["event"];
-            const eventId = eventConfiguration.value[0];
+            const eventId = eventConfiguration.value?.[0];
             if (typeof eventId !== "number") {
                 throw new Error("Event id should be a number");
             }
@@ -286,6 +323,10 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
     "event/receive": {
         blocks: [FlowGraphBlockNames.ReceiveCustomEvent],
         outputs: {
+            values: {
+                // KHR_interactivity `ref event` output (the event reference).
+                event: { name: "event" },
+            },
             flows: {
                 out: { name: "done" },
             },
@@ -300,7 +341,7 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
                 Logger.Error("Receive event should have a single configuration object, the event itself");
                 return { valid: false, error: "Receive event should have a single configuration object, the event itself" };
             }
-            const eventId = eventConfiguration.value[0];
+            const eventId = eventConfiguration.value?.[0];
             if (typeof eventId !== "number") {
                 Logger.Error("Event id should be a number");
                 return { valid: false, error: "Event id should be a number" };
@@ -319,7 +360,7 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
                 throw new Error("Receive event should have a single configuration object, the event itself");
             }
             const eventConfiguration = gltfBlock.configuration["event"];
-            const eventId = eventConfiguration.value[0];
+            const eventId = eventConfiguration.value?.[0];
             if (typeof eventId !== "number") {
                 throw new Error("Event id should be a number");
             }
@@ -331,10 +372,28 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
             return serializedObjects;
         },
     },
-    "math/e": getSimpleInputMapping(FlowGraphBlockNames.E),
-    "math/pi": getSimpleInputMapping(FlowGraphBlockNames.PI),
-    "math/inf": getSimpleInputMapping(FlowGraphBlockNames.Inf),
-    "math/nan": getSimpleInputMapping(FlowGraphBlockNames.NaN),
+    "event/stopPropagation": {
+        blocks: [FlowGraphBlockNames.StopEventPropagation],
+        inputs: {
+            values: {
+                event: { name: "event" },
+                stopImmediate: { name: "stopImmediate" },
+            },
+            flows: {
+                in: { name: "in" },
+            },
+        },
+        outputs: {
+            flows: {
+                out: { name: "out" },
+            },
+        },
+    },
+    "math/E": getSimpleInputMapping(FlowGraphBlockNames.E),
+    "math/Pi": getSimpleInputMapping(FlowGraphBlockNames.PI),
+    "math/Tau": getSimpleInputMapping(FlowGraphBlockNames.Tau),
+    "math/Inf": getSimpleInputMapping(FlowGraphBlockNames.Inf),
+    "math/NaN": getSimpleInputMapping(FlowGraphBlockNames.NaN),
     "math/abs": getSimpleInputMapping(FlowGraphBlockNames.Abs),
     "math/sign": getSimpleInputMapping(FlowGraphBlockNames.Sign),
     "math/trunc": getSimpleInputMapping(FlowGraphBlockNames.Trunc),
@@ -355,7 +414,7 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
         },
         extraProcessor(gltfBlock, declaration, _mapping, parser, serializedObjects) {
             // configure it to work the way glTF specifies
-            serializedObjects[0].config = serializedObjects[0].config || {};
+            serializedObjects[0].config ||= {};
             serializedObjects[0].config.roundHalfAwayFromZero = true;
             return serializedObjects;
         },
@@ -368,7 +427,7 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
         blocks: [FlowGraphBlockNames.Multiply],
         extraProcessor(_gltfBlock, _declaration, _mapping, _parser, serializedObjects) {
             // configure it to work the way glTF specifies
-            serializedObjects[0].config = serializedObjects[0].config || {};
+            serializedObjects[0].config ||= {};
             serializedObjects[0].config.useMatrixPerComponent = true;
             serializedObjects[0].config.preventIntegerFloatArithmetic = true;
             // try to infer the type or fallback to Integer
@@ -387,7 +446,6 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
             return serializedObjects;
         },
         validation(gltfBlock) {
-            // make sure types are the same
             if (gltfBlock.values) {
                 // make sure types are the same
                 return ValidateTypes(gltfBlock);
@@ -402,13 +460,63 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
     "math/clamp": getSimpleInputMapping(FlowGraphBlockNames.Clamp, ["a", "b", "c"]),
     "math/saturate": getSimpleInputMapping(FlowGraphBlockNames.Saturate),
     "math/mix": getSimpleInputMapping(FlowGraphBlockNames.MathInterpolation, ["a", "b", "c"]),
+    // Smooth-step (Hermite interpolation): edges a/b and value c.
+    "math/smoothStep": getSimpleInputMapping(FlowGraphBlockNames.SmoothStep, ["a", "b", "c"]),
+    // Linear sRGB <-> OkLCh (Oklab polar form). Scalar r/g/b inputs map to l/c/h
+    // outputs (hue in radians) and vice-versa.
+    "math/rgbToOkLCh": {
+        blocks: [FlowGraphBlockNames.RGBToOkLCh],
+        inputs: {
+            values: {
+                r: { name: "r", gltfType: "number" },
+                g: { name: "g", gltfType: "number" },
+                b: { name: "b", gltfType: "number" },
+            },
+        },
+        outputs: {
+            values: {
+                l: { name: "l" },
+                c: { name: "c" },
+                h: { name: "h" },
+            },
+        },
+    },
+    "math/rgbFromOkLCh": {
+        blocks: [FlowGraphBlockNames.RGBFromOkLCh],
+        inputs: {
+            values: {
+                l: { name: "l", gltfType: "number" },
+                c: { name: "c", gltfType: "number" },
+                h: { name: "h", gltfType: "number" },
+            },
+        },
+        outputs: {
+            values: {
+                r: { name: "r" },
+                g: { name: "g" },
+                b: { name: "b" },
+            },
+        },
+    },
+    // Quaternion spherical-linear interpolation. Inputs are two unit
+    // quaternions and an unclamped float coefficient.
+    "math/quatSlerp": getSimpleInputMapping(FlowGraphBlockNames.MathSlerp, ["a", "b", "c"]),
+    // Vector spherical-linear interpolation (float2/float3). Inputs are two
+    // vectors and an unclamped float coefficient.
+    "math/slerp": getSimpleInputMapping(FlowGraphBlockNames.VectorSlerp, ["a", "b", "c"]),
     "math/eq": getSimpleInputMapping(FlowGraphBlockNames.Equality, ["a", "b"]),
+    // Reference equality. The spec defines `ref/eq` as: true if both refs are
+    // null, true if both refer to the same object (regardless of whether it
+    // exists), false otherwise. FlowGraphEqualityBlock falls through to a
+    // strict `===` comparison for non-vector/matrix/numeric types, which
+    // already produces the spec-defined behaviour for Babylon object refs.
+    "ref/eq": getSimpleInputMapping(FlowGraphBlockNames.Equality, ["a", "b"]),
     "math/lt": getSimpleInputMapping(FlowGraphBlockNames.LessThan, ["a", "b"]),
     "math/le": getSimpleInputMapping(FlowGraphBlockNames.LessThanOrEqual, ["a", "b"]),
     "math/gt": getSimpleInputMapping(FlowGraphBlockNames.GreaterThan, ["a", "b"]),
     "math/ge": getSimpleInputMapping(FlowGraphBlockNames.GreaterThanOrEqual, ["a", "b"]),
-    "math/isnan": getSimpleInputMapping(FlowGraphBlockNames.IsNaN),
-    "math/isinf": getSimpleInputMapping(FlowGraphBlockNames.IsInfinity),
+    "math/isNaN": getSimpleInputMapping(FlowGraphBlockNames.IsNaN),
+    "math/isInf": getSimpleInputMapping(FlowGraphBlockNames.IsInfinity),
     "math/select": {
         blocks: [FlowGraphBlockNames.Conditional],
         inputs: {
@@ -457,8 +565,34 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
     "math/normalize": getSimpleInputMapping(FlowGraphBlockNames.Normalize),
     "math/dot": getSimpleInputMapping(FlowGraphBlockNames.Dot, ["a", "b"]),
     "math/cross": getSimpleInputMapping(FlowGraphBlockNames.Cross, ["a", "b"]),
-    "math/rotate2d": getSimpleInputMapping(FlowGraphBlockNames.Rotate2D, ["a", "b"]),
-    "math/rotate3d": getSimpleInputMapping(FlowGraphBlockNames.Rotate3D, ["a", "b", "c"]),
+    "math/rotate2D": {
+        blocks: [FlowGraphBlockNames.Rotate2D],
+        inputs: {
+            values: {
+                a: { name: "a" },
+                angle: { name: "b" },
+            },
+        },
+        outputs: {
+            values: {
+                value: { name: "value" },
+            },
+        },
+    },
+    "math/rotate3D": {
+        blocks: [FlowGraphBlockNames.Rotate3D],
+        inputs: {
+            values: {
+                a: { name: "a" },
+                rotation: { name: "b" },
+            },
+        },
+        outputs: {
+            values: {
+                value: { name: "value" },
+            },
+        },
+    },
     "math/transform": {
         // glTF transform is vectorN with matrixN
         blocks: [FlowGraphBlockNames.TransformVector],
@@ -568,7 +702,7 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
     "math/transpose": getSimpleInputMapping(FlowGraphBlockNames.Transpose),
     "math/determinant": getSimpleInputMapping(FlowGraphBlockNames.Determinant),
     "math/inverse": getSimpleInputMapping(FlowGraphBlockNames.InvertMatrix),
-    "math/matmul": getSimpleInputMapping(FlowGraphBlockNames.MatrixMultiplication, ["a", "b"]),
+    "math/matMul": getSimpleInputMapping(FlowGraphBlockNames.MatrixMultiplication, ["a", "b"]),
     "math/matCompose": {
         blocks: [FlowGraphBlockNames.MatrixCompose],
         inputs: {
@@ -610,6 +744,86 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
                 scale: { name: "scaling" },
             },
         },
+        extraProcessor(_gltfBlock, _declaration, _mapping, _parser, serializedObjects) {
+            // KHR_interactivity step 4 of the matDecompose algorithm requires a non-decomposable matrix to still
+            // report the extracted translation and the raw column lengths, instead of the type defaults the
+            // FlowGraph block emits by default. The block has no `isValid` output in glTF, so the caller can only
+            // observe those values.
+            serializedObjects[0].config ||= {};
+            serializedObjects[0].config.keepDegenerateComponents = true;
+            return serializedObjects;
+        },
+    },
+    "math/quatConjugate": getSimpleInputMapping(FlowGraphBlockNames.Conjugate, ["a"]),
+    "math/quatMul": {
+        blocks: [FlowGraphBlockNames.Multiply],
+        inputs: {
+            values: {
+                a: { name: "a", gltfType: "vector4" },
+                b: { name: "b", gltfType: "vector4" },
+            },
+        },
+        outputs: {
+            values: {
+                value: { name: "value" },
+            },
+        },
+        extraProcessor(_gltfBlock, _declaration, _mapping, _parser, serializedObjects) {
+            serializedObjects[0].config ||= {};
+            serializedObjects[0].config.type = FlowGraphTypes.Quaternion;
+            return serializedObjects;
+        },
+    },
+    "math/quatAngleBetween": getSimpleInputMapping(FlowGraphBlockNames.AngleBetween, ["a", "b"]),
+    "math/quatFromAxisAngle": {
+        blocks: [FlowGraphBlockNames.QuaternionFromAxisAngle],
+        inputs: {
+            values: {
+                axis: { name: "a", gltfType: "float3" },
+                angle: { name: "b", gltfType: "number" },
+            },
+        },
+        outputs: {
+            values: {
+                value: { name: "value" },
+            },
+        },
+    },
+    "math/quatToAxisAngle": getSimpleInputMapping(FlowGraphBlockNames.AxisAngleFromQuaternion, ["a"]),
+    "math/quatFromDirections": getSimpleInputMapping(FlowGraphBlockNames.QuaternionFromDirections, ["a", "b"]),
+    "math/quatFromUpForward": {
+        blocks: [FlowGraphBlockNames.QuaternionFromUpForward],
+        inputs: {
+            values: {
+                up: { name: "a", gltfType: "float3" },
+                forward: { name: "b", gltfType: "float3" },
+            },
+        },
+        outputs: {
+            values: {
+                value: { name: "value" },
+            },
+        },
+    },
+    // Tait–Bryan intrinsic Euler angles (x/y/z, in radians) to a rotation quaternion. The rotation
+    // order is selected by the `order` configuration string (default `yxz`).
+    "math/quatFromAngles": {
+        blocks: [FlowGraphBlockNames.QuaternionFromAngles],
+        configuration: {
+            order: { name: "order", defaultValue: ["yxz"] },
+        },
+        inputs: {
+            values: {
+                x: { name: "a", gltfType: "number" },
+                y: { name: "b", gltfType: "number" },
+                z: { name: "c", gltfType: "number" },
+            },
+        },
+        outputs: {
+            values: {
+                value: { name: "value" },
+            },
+        },
     },
     "math/combine2x2": {
         blocks: [FlowGraphBlockNames.CombineMatrix2D],
@@ -625,12 +839,6 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
             values: {
                 value: { name: "value" },
             },
-        },
-        extraProcessor(_gltfBlock, _declaration, _mapping, _parser, serializedObjects) {
-            // configure it to work the way glTF specifies
-            serializedObjects[0].config = serializedObjects[0].config || {};
-            serializedObjects[0].config.inputIsColumnMajor = true;
-            return serializedObjects;
         },
     },
     "math/extract2x2": {
@@ -668,12 +876,6 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
             values: {
                 value: { name: "value" },
             },
-        },
-        extraProcessor(_gltfBlock, _declaration, _mapping, _parser, serializedObjects) {
-            // configure it to work the way glTF specifies
-            serializedObjects[0].config = serializedObjects[0].config || {};
-            serializedObjects[0].config.inputIsColumnMajor = true;
-            return serializedObjects;
         },
     },
     "math/extract3x3": {
@@ -724,12 +926,6 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
                 value: { name: "value" },
             },
         },
-        extraProcessor(_gltfBlock, _declaration, _mapping, _parser, serializedObjects) {
-            // configure it to work the way glTF specifies
-            serializedObjects[0].config = serializedObjects[0].config || {};
-            serializedObjects[0].config.inputIsColumnMajor = true;
-            return serializedObjects;
-        },
     },
     "math/extract4x4": {
         blocks: [FlowGraphBlockNames.ExtractMatrix],
@@ -760,38 +956,6 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
             },
         },
     },
-    "math/compose": {
-        blocks: [FlowGraphBlockNames.MatrixCompose],
-        configuration: {},
-        inputs: {
-            values: {
-                translation: { name: "position", gltfType: "float3" },
-                rotation: { name: "rotationQuaternion", gltfType: "float4" },
-                scale: { name: "scaling", gltfType: "float3" },
-            },
-        },
-        outputs: {
-            values: {
-                value: { name: "output" },
-            },
-        },
-    },
-    "math/decompose": {
-        blocks: [FlowGraphBlockNames.MatrixDecompose],
-        configuration: {},
-        inputs: {
-            values: {
-                a: { name: "input" },
-            },
-        },
-        outputs: {
-            values: {
-                translation: { name: "position" },
-                rotation: { name: "rotationQuaternion" },
-                scale: { name: "scaling" },
-            },
-        },
-    },
     "math/not": {
         blocks: [FlowGraphBlockNames.BitwiseNot],
         inputs: {
@@ -806,7 +970,7 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
         },
         extraProcessor(_gltfBlock, _declaration, _mapping, _parser, serializedObjects, context) {
             // configure it to work the way glTF specifies
-            serializedObjects[0].config = serializedObjects[0].config || {};
+            serializedObjects[0].config ||= {};
             // try to infer the type or fallback to Integer
             const socketIn = serializedObjects[0].dataInputs[0];
             serializedObjects[0].config.valueType = context._connectionValues[socketIn.uniqueId]?.type ?? FlowGraphTypes.Integer;
@@ -828,7 +992,7 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
         },
         extraProcessor(_gltfBlock, _declaration, _mapping, _parser, serializedObjects, context) {
             // configure it to work the way glTF specifies
-            serializedObjects[0].config = serializedObjects[0].config || {};
+            serializedObjects[0].config ||= {};
             // try to infer the type or fallback to Integer
             const socketInA = serializedObjects[0].dataInputs[0];
             const socketInB = serializedObjects[0].dataInputs[1];
@@ -852,7 +1016,7 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
         },
         extraProcessor(_gltfBlock, _declaration, _mapping, _parser, serializedObjects, context) {
             // configure it to work the way glTF specifies
-            serializedObjects[0].config = serializedObjects[0].config || {};
+            serializedObjects[0].config ||= {};
             // try to infer the type or fallback to Integer
             const socketInA = serializedObjects[0].dataInputs[0];
             const socketInB = serializedObjects[0].dataInputs[1];
@@ -876,7 +1040,7 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
         },
         extraProcessor(_gltfBlock, _declaration, _mapping, _parser, serializedObjects, context) {
             // configure it to work the way glTF specifies
-            serializedObjects[0].config = serializedObjects[0].config || {};
+            serializedObjects[0].config ||= {};
             // try to infer the type or fallback to Integer
             const socketInA = serializedObjects[0].dataInputs[0];
             const socketInB = serializedObjects[0].dataInputs[1];
@@ -924,27 +1088,29 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
     "flow/switch": {
         blocks: [FlowGraphBlockNames.Switch],
         configuration: {
-            cases: { name: "cases", inOptions: true, defaultValue: [] },
+            cases: { name: "cases", isArray: true, inOptions: true, defaultValue: [] },
         },
         inputs: {
             values: {
                 selection: { name: "case" },
+                default: { name: "default" },
             },
         },
         validation(gltfBlock) {
-            if (gltfBlock.configuration && gltfBlock.configuration.cases) {
-                const cases = gltfBlock.configuration.cases.value;
-                const onlyIntegers = cases.every((caseValue) => {
+            const cases = gltfBlock.configuration?.cases;
+            if (cases && cases.value) {
+                const onlyIntegers = cases.value.every((caseValue) => {
                     // case value should be an integer. Since Number.isInteger(1.0) is true, we need to check if toString has only digits.
-                    return typeof caseValue === "number" && /^\d+$/.test(caseValue.toString());
+                    return typeof caseValue === "number" && /^-?\d+$/.test(caseValue.toString());
                 });
                 if (!onlyIntegers) {
-                    gltfBlock.configuration.cases.value = [] as number[];
+                    Logger.Warn("Switch cases should be integers. Using empty array instead.");
+                    cases.value = [] as number[];
                     return { valid: true };
                 }
                 // check for duplicates
-                const uniqueCases = new Set(cases);
-                gltfBlock.configuration.cases.value = Array.from(uniqueCases) as number[];
+                const uniqueCases = new Set(cases.value);
+                cases.value = Array.from(uniqueCases) as number[];
             }
             return { valid: true };
         },
@@ -989,6 +1155,17 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
                 loopBody: { name: "executionFlow" },
             },
         },
+        extraProcessor(_gltfBlock, _declaration, _mapping, _arrays, serializedObjects) {
+            const serializedObject = serializedObjects[0];
+            serializedObject.config ||= {};
+            serializedObject.config.incrementIndexWhenLoopDone = true;
+            // KHR_interactivity assets may run large finite loops (e.g. the math/random Monte Carlo
+            // conformance asset iterates 10k times), well above the block's conservative default guard.
+            // Raise the cap for interactivity for-loops only, per block, instead of mutating the
+            // process-wide FlowGraphForLoopBlock.MaxLoopIterations that every other FlowGraph relies on.
+            serializedObject.config.maxLoopIterations = InteractivityForLoopMaxIterations;
+            return serializedObjects;
+        },
     },
     "flow/doN": {
         blocks: [FlowGraphBlockNames.DoN],
@@ -1030,12 +1207,13 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
         },
         inputs: {
             flows: {
+                reset: { name: "reset" },
                 "[segment]": { name: "in_$1" },
             },
         },
         validation(gltfBlock) {
             // check that the configuration value is an integer
-            if (typeof gltfBlock.configuration?.inputFlows?.value[0] !== "number") {
+            if (typeof gltfBlock.configuration?.inputFlows?.value?.[0] !== "number") {
                 gltfBlock.configuration = gltfBlock.configuration || {
                     inputFlows: { value: [0] },
                 };
@@ -1058,10 +1236,22 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
             flows: {
                 err: { name: "error" },
             },
+            values: {
+                // New spec renames this output to `lastDelay` (ref). Internally we still produce a
+                // FlowGraphInteger; the index is unique per delay so it acts as the opaque handle.
+                lastDelay: { name: "lastDelayIndex" },
+            },
         },
     },
     "flow/cancelDelay": {
         blocks: [FlowGraphBlockNames.CancelDelay],
+        inputs: {
+            values: {
+                // New spec renames this input to `delay` (ref). The underlying block reads an int
+                // from `delayIndex`; when a ref-string flows in we coerce it via the path converter.
+                delay: { name: "delayIndex" },
+            },
+        },
     },
     "variable/get": {
         blocks: [FlowGraphBlockNames.GetVariable],
@@ -1080,7 +1270,7 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
                 inOptions: true,
                 isVariable: true,
                 dataTransformer(index, parser) {
-                    return [parser.getVariableName(index[0])];
+                    return parser.getVariableName(index);
                 },
             },
         },
@@ -1088,28 +1278,14 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
     "variable/set": {
         blocks: [FlowGraphBlockNames.SetVariable],
         configuration: {
-            variable: {
-                name: "variable",
-                gltfType: "number",
-                flowGraphType: "string",
-                inOptions: true,
-                isVariable: true,
-                dataTransformer(index: number[], parser): string[] {
-                    return [parser.getVariableName(index[0])];
-                },
-            },
-        },
-    },
-    "variable/setMultiple": {
-        blocks: [FlowGraphBlockNames.SetVariable],
-        configuration: {
             variables: {
                 name: "variables",
                 gltfType: "number",
                 flowGraphType: "string",
                 inOptions: true,
-                dataTransformer(index: number[][], parser): string[][] {
-                    return [index[0].map((i) => parser.getVariableName(i))];
+                isArray: true,
+                dataTransformer(index: number[], parser): string[] {
+                    return index.map((i) => parser.getVariableName(i));
                 },
             },
         },
@@ -1137,19 +1313,15 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
                 inOptions: true,
                 isVariable: true,
                 dataTransformer(index, parser) {
-                    return [parser.getVariableName(index[0])];
+                    return parser.getVariableName(index);
                 },
             },
             useSlerp: {
                 name: "animationType",
                 inOptions: true,
                 defaultValue: false,
-                dataTransformer: (value) => {
-                    if (value[0] === true) {
-                        return [FlowGraphTypes.Quaternion];
-                    } else {
-                        return [undefined];
-                    }
+                dataTransformer(value) {
+                    return value === true ? FlowGraphTypes.Quaternion : undefined;
                 },
             },
         },
@@ -1204,16 +1376,16 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
         extraProcessor(gltfBlock, _declaration, _mapping, parser, serializedObjects) {
             // is useSlerp is used, animationType should be set to be quaternion!
             const serializedValueInterpolation = serializedObjects[0];
-            const propertyIndex = gltfBlock.configuration?.variable.value[0];
+            const propertyIndex = gltfBlock.configuration?.variable.value?.[0];
             if (typeof propertyIndex !== "number") {
                 Logger.Error("Variable index is not defined for variable interpolation block");
                 throw new Error("Variable index is not defined for variable interpolation block");
             }
             const variable = parser.arrays.staticVariables[propertyIndex];
             // if not set by useSlerp
-            if (typeof serializedValueInterpolation.config.animationType.value === "undefined") {
-                // get the value type
-                parser.arrays.staticVariables;
+            if (typeof serializedValueInterpolation.config?.animationType?.value === "undefined") {
+                serializedValueInterpolation.config ||= {};
+                serializedValueInterpolation.config.animationType ||= {};
                 serializedValueInterpolation.config.animationType.value = getAnimationTypeByFlowGraphType(variable.type);
             }
 
@@ -1223,14 +1395,12 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
             serializedGetVariable.config.variable ||= {};
             serializedGetVariable.config.variable.value = parser.getVariableName(propertyIndex);
 
-            // get the control points from the easing block
-            serializedObjects[3].config ||= {};
-
             return serializedObjects;
         },
     },
     "pointer/get": {
         blocks: [FlowGraphBlockNames.GetProperty, FlowGraphBlockNames.JsonPointerParser],
+        validation: ValidateJsonPointerTemplate,
         configuration: {
             pointer: { name: "jsonPointer", toBlock: FlowGraphBlockNames.JsonPointerParser },
         },
@@ -1275,6 +1445,7 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
     },
     "pointer/set": {
         blocks: [FlowGraphBlockNames.SetProperty, FlowGraphBlockNames.JsonPointerParser],
+        validation: ValidateJsonPointerTemplate,
         configuration: {
             pointer: { name: "jsonPointer", toBlock: FlowGraphBlockNames.JsonPointerParser },
         },
@@ -1327,6 +1498,7 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
     "pointer/interpolate": {
         // interpolate, parse the pointer and play the animation generated. 3 blocks!
         blocks: [FlowGraphBlockNames.ValueInterpolation, FlowGraphBlockNames.JsonPointerParser, FlowGraphBlockNames.PlayAnimation, FlowGraphBlockNames.BezierCurveEasing],
+        validation: ValidateJsonPointerTemplate,
         configuration: {
             pointer: { name: "jsonPointer", toBlock: FlowGraphBlockNames.JsonPointerParser },
         },
@@ -1422,9 +1594,18 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
             values: {
                 animation: { name: "index", gltfType: "number", toBlock: FlowGraphBlockNames.ArrayIndex },
                 speed: { name: "speed", gltfType: "number" },
-                // 60 is a const from the glTF loader
-                startTime: { name: "from", gltfType: "number", dataTransformer: (time: number[], parser) => [time[0] * parser._loader.parent.targetFps] },
-                endTime: { name: "to", gltfType: "number", dataTransformer: (time: number[], parser) => [time[0] * parser._loader.parent.targetFps] },
+                startTime: {
+                    name: "from",
+                    gltfType: "number",
+                    convertConnectedTimeToFrames: true,
+                    dataTransformer: (time: number[], parser) => [time[0] * parser._animationTargetFps],
+                },
+                endTime: {
+                    name: "to",
+                    gltfType: "number",
+                    convertConnectedTimeToFrames: true,
+                    dataTransformer: (time: number[], parser) => [time[0] * parser._animationTargetFps],
+                },
             },
         },
         outputs: {
@@ -1498,7 +1679,12 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
         inputs: {
             values: {
                 animation: { name: "index", gltfType: "number", toBlock: FlowGraphBlockNames.ArrayIndex },
-                stopTime: { name: "stopAtFrame", gltfType: "number", dataTransformer: (time: number[], parser) => [time[0] * parser._loader.parent.targetFps] },
+                stopTime: {
+                    name: "stopAtFrame",
+                    gltfType: "number",
+                    convertConnectedTimeToFrames: true,
+                    dataTransformer: (time: number[], parser) => [time[0] * parser._animationTargetFps],
+                },
             },
         },
         outputs: {
@@ -1533,7 +1719,7 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
     "math/switch": {
         blocks: [FlowGraphBlockNames.DataSwitch],
         configuration: {
-            cases: { name: "cases", inOptions: true, defaultValue: [] },
+            cases: { name: "cases", isArray: true, inOptions: true, defaultValue: [] },
         },
         inputs: {
             values: {
@@ -1541,19 +1727,20 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
             },
         },
         validation(gltfBlock) {
-            if (gltfBlock.configuration && gltfBlock.configuration.cases) {
-                const cases = gltfBlock.configuration.cases.value;
-                const onlyIntegers = cases.every((caseValue) => {
+            const cases = gltfBlock.configuration?.cases;
+            if (cases && cases.value) {
+                const onlyIntegers = cases.value.every((caseValue) => {
                     // case value should be an integer. Since Number.isInteger(1.0) is true, we need to check if toString has only digits.
-                    return typeof caseValue === "number" && /^\d+$/.test(caseValue.toString());
+                    return typeof caseValue === "number" && /^-?\d+$/.test(caseValue.toString());
                 });
                 if (!onlyIntegers) {
-                    gltfBlock.configuration.cases.value = [] as number[];
+                    Logger.Warn("Switch cases should be integers. Using empty array instead.");
+                    cases.value = [] as number[];
                     return { valid: true };
                 }
                 // check for duplicates
-                const uniqueCases = new Set(cases);
-                gltfBlock.configuration.cases.value = Array.from(uniqueCases) as number[];
+                const uniqueCases = new Set(cases.value);
+                cases.value = Array.from(uniqueCases) as number[];
             }
             return { valid: true };
         },
@@ -1564,6 +1751,8 @@ const gltfToFlowGraphMapping: { [key: string]: IGLTFToFlowGraphMapping } = {
                     input.name = "in_" + input.name;
                 }
             });
+            serializedObject.config ||= {};
+            serializedObject.config.treatCasesAsIntegers = true;
             return serializedObjects;
         },
     },
@@ -1595,7 +1784,7 @@ function getSimpleInputMapping(type: FlowGraphBlockNames, inputs: string[] = ["a
         extraProcessor(gltfBlock, _declaration, _mapping, _parser, serializedObjects) {
             if (inferType) {
                 // configure it to work the way glTF specifies
-                serializedObjects[0].config = serializedObjects[0].config || {};
+                serializedObjects[0].config ||= {};
                 serializedObjects[0].config.preventIntegerFloatArithmetic = true;
                 // try to infer the type or fallback to Integer
                 // check the gltf block for the inputs, see if they have a type
@@ -1636,6 +1825,76 @@ function ValidateTypes(gltfBlock: IKHRInteractivity_Node): { valid: boolean; err
     return { valid: true };
 }
 
+/**
+ * Returns whether a literal path segment has an odd number of consecutive occurrences of any bracket character.
+ * Brackets used literally inside a path segment must be doubled, so an odd run means the segment is malformed.
+ * @param segment the literal path segment
+ * @returns true when the segment contains an odd run of brackets
+ */
+function HasOddBracketRun(segment: string): boolean {
+    for (let index = 0; index < segment.length; index++) {
+        const character = segment[index];
+        if ("[]{}".indexOf(character) === -1) {
+            continue;
+        }
+        let runLength = 1;
+        while (segment[index + runLength] === character) {
+            runLength++;
+        }
+        if (runLength % 2 !== 0) {
+            return true;
+        }
+        index += runLength - 1;
+    }
+    return false;
+}
+
+/**
+ * Validates the `pointer` configuration value of a `pointer/*` operation, following the JSON Pointer Template
+ * Parsing steps of the KHR_interactivity specification. A template parameter must span an entire path segment, so
+ * a template such as `/materials/{materialRef}pbrMetallicRoughness/...` is a syntax error, and the specification
+ * requires the whole behavior graph to be rejected.
+ * @param gltfBlock the glTF interactivity node
+ * @returns the validation result
+ */
+function ValidateJsonPointerTemplate(gltfBlock: IKHRInteractivity_Node): { valid: boolean; error?: string } {
+    const pointer = gltfBlock.configuration?.pointer?.value?.[0];
+    if (typeof pointer !== "string") {
+        return { valid: false, error: "A pointer operation requires a string `pointer` configuration value" };
+    }
+    // A JSON Pointer (RFC 6901) is either empty or a sequence of `/`-prefixed reference tokens.
+    if (pointer.length !== 0 && pointer[0] !== "/") {
+        return { valid: false, error: `The JSON Pointer Template "${pointer}" is not a syntactically valid JSON Pointer` };
+    }
+
+    const invalid = (reason: string) => ({ valid: false, error: `The JSON Pointer Template "${pointer}" is invalid: ${reason}` });
+    const socketIds = new Set<string>();
+    for (const segment of pointer.split("/")) {
+        const isIntegerParameter = segment[0] === "[" && segment[1] !== "[";
+        const isReferenceParameter = segment[0] === "{" && segment[1] !== "{";
+        if (!isIntegerParameter && !isReferenceParameter) {
+            if (HasOddBracketRun(segment)) {
+                return invalid(`the path segment "${segment}" contains an odd number of consecutive brackets`);
+            }
+            continue;
+        }
+
+        const closingBracket = isIntegerParameter ? "]" : "}";
+        const body = segment.substring(1, segment.length - 1);
+        if (segment.length < 3 || segment[segment.length - 1] !== closingBracket || /[[{]/.test(body) || /[\]}]/.test(body)) {
+            return invalid(`the template parameter path segment "${segment}" is malformed`);
+        }
+
+        const socketId = body.replace(/~1/g, "/").replace(/~0/g, "~");
+        if (socketIds.has(socketId)) {
+            return invalid(`the template parameter "${socketId}" is used more than once`);
+        }
+        socketIds.add(socketId);
+    }
+
+    return { valid: true };
+}
+
 export function getAllSupportedNativeNodeTypes(): string[] {
     return Object.keys(gltfToFlowGraphMapping);
 }
@@ -1646,10 +1905,10 @@ export function getAllSupportedNativeNodeTypes(): string[] {
 
 ### Math Nodes
 1. **Constants**
-   - E (`math/e`) FlowGraphBlockNames.E
-   - Pi (`math/pi`) FlowGraphBlockNames.PI
-   - Infinity (`math/inf`) FlowGraphBlockNames.Inf
-   - Not a Number (`math/nan`) FlowGraphBlockNames.NaN
+   - E (`math/E`) FlowGraphBlockNames.E
+   - Pi (`math/Pi`) FlowGraphBlockNames.PI
+   - Infinity (`math/Inf`) FlowGraphBlockNames.Inf
+   - Not a Number (`math/NaN`) FlowGraphBlockNames.NaN
 2. **Arithmetic Nodes**
    - Absolute Value (`math/abs`) FlowGraphBlockNames.Abs
    - Sign (`math/sign`) FlowGraphBlockNames.Sign
@@ -1676,9 +1935,10 @@ export function getAllSupportedNativeNodeTypes(): string[] {
    - Greater Than (`math/gt`) FlowGraphBlockNames.GreaterThan
    - Greater Than Or Equal To (`math/ge`) FlowGraphBlockNames.GreaterThanOrEqual
 4. **Special Nodes**
-   - Is Not a Number (`math/isnan`) FlowGraphBlockNames.IsNaN
-   - Is Infinity (`math/isinf`) FlowGraphBlockNames.IsInfinity
+   - Is Not a Number (`math/isNaN`) FlowGraphBlockNames.IsNaN
+   - Is Infinity (`math/isInf`) FlowGraphBlockNames.IsInfinity
    - Select (`math/select`) FlowGraphBlockNames.Conditional
+   - Switch (`math/switch`) FlowGraphBlockNames.DataSwitch
    - Random (`math/random`) FlowGraphBlockNames.Random
 5. **Angle and Trigonometry Nodes**
    - Degrees-To-Radians (`math/rad`) FlowGraphBlockNames.DegToRad
@@ -1710,22 +1970,31 @@ export function getAllSupportedNativeNodeTypes(): string[] {
    - Normalize (`math/normalize`) FlowGraphBlockNames.Normalize
    - Dot Product (`math/dot`) FlowGraphBlockNames.Dot
    - Cross Product (`math/cross`) FlowGraphBlockNames.Cross
-   - Rotate 2D (`math/rotate2d`) FlowGraphBlockNames.Rotate2D
-   - Rotate 3D (`math/rotate3d`) FlowGraphBlockNames.Rotate3D
+   - Rotate 2D (`math/rotate2D`) FlowGraphBlockNames.Rotate2D
+   - Rotate 3D (`math/rotate3D`) FlowGraphBlockNames.Rotate3D
    - Transform (`math/transform`) FlowGraphBlockNames.TransformVector
 9. **Matrix Nodes**
    - Transpose (`math/transpose`) FlowGraphBlockNames.Transpose
    - Determinant (`math/determinant`) FlowGraphBlockNames.Determinant
    - Inverse (`math/inverse`) FlowGraphBlockNames.InvertMatrix
-   - Multiplication (`math/matmul`) FlowGraphBlockNames.MatrixMultiplication
-10. **Swizzle Nodes**
+   - Multiplication (`math/matMul`) FlowGraphBlockNames.MatrixMultiplication
+   - Compose (`math/matCompose`) FlowGraphBlockNames.MatrixCompose
+   - Decompose (`math/matDecompose`) FlowGraphBlockNames.MatrixDecompose
+10. **Quaternion Nodes**
+    - Conjugate (`math/quatConjugate`) FlowGraphBlockNames.Conjugate
+    - Multiplication (`math/quatMul`) FlowGraphBlockNames.Multiply
+    - Angle Between Quaternions (`math/quatAngleBetween`) FlowGraphBlockNames.AngleBetween
+    - Quaternion From Axis Angle (`math/quatFromAxisAngle`) FlowGraphBlockNames.QuaternionFromAxisAngle
+    - Quaternion To Axis Angle (`math/quatToAxisAngle`) FlowGraphBlockNames.QuaternionToAxisAngle
+    - Quaternion From Two Directional Vectors (`math/quatFromDirections`) FlowGraphBlockNames.QuaternionFromDirections
+11. **Swizzle Nodes**
     - Combine (`math/combine2`, `math/combine3`, `math/combine4`, `math/combine2x2`, `math/combine3x3`, `math/combine4x4`)
         FlowGraphBlockNames.CombineVector2, FlowGraphBlockNames.CombineVector3, FlowGraphBlockNames.CombineVector4
         FlowGraphBlockNames.CombineMatrix2D, FlowGraphBlockNames.CombineMatrix3D, FlowGraphBlockNames.CombineMatrix
     - Extract (`math/extract2`, `math/extract3`, `math/extract4`, `math/extract2x2`, `math/extract3x3`, `math/extract4x4`)
         FlowGraphBlockNames.ExtractVector2, FlowGraphBlockNames.ExtractVector3, FlowGraphBlockNames.ExtractVector4
         FlowGraphBlockNames.ExtractMatrix2D, FlowGraphBlockNames.ExtractMatrix3D, FlowGraphBlockNames.ExtractMatrix
-11. **Integer Arithmetic Nodes**
+12. **Integer Arithmetic Nodes**
     - Absolute Value (`math/abs`) FlowGraphBlockNames.Abs
     - Sign (`math/sign`) FlowGraphBlockNames.Sign
     - Negation (`math/neg`) FlowGraphBlockNames.Negation
@@ -1737,13 +2006,13 @@ export function getAllSupportedNativeNodeTypes(): string[] {
     - Minimum (`math/min`) FlowGraphBlockNames.Min
     - Maximum (`math/max`) FlowGraphBlockNames.Max
     - Clamp (`math/clamp`) FlowGraphBlockNames.Clamp
-12. **Integer Comparison Nodes**
+13. **Integer Comparison Nodes**
     - Equality (`math/eq`) FlowGraphBlockNames.Equality
     - Less Than (`math/lt`) FlowGraphBlockNames.LessThan
     - Less Than Or Equal To (`math/le`) FlowGraphBlockNames.LessThanOrEqual
     - Greater Than (`math/gt`) FlowGraphBlockNames.GreaterThan
     - Greater Than Or Equal To (`math/ge`) FlowGraphBlockNames.GreaterThanOrEqual
-13. **Integer Bitwise Nodes**
+14. **Integer Bitwise Nodes**
     - Bitwise NOT (`math/not`) FlowGraphBlockNames.BitwiseNot
     - Bitwise AND (`math/and`) FlowGraphBlockNames.BitwiseAnd
     - Bitwise OR (`math/or`) FlowGraphBlockNames.BitwiseOr
@@ -1753,7 +2022,7 @@ export function getAllSupportedNativeNodeTypes(): string[] {
     - Count Leading Zeros (`math/clz`) FlowGraphBlockNames.LeadingZeros
     - Count Trailing Zeros (`math/ctz`) FlowGraphBlockNames.TrailingZeros
     - Count One Bits (`math/popcnt`) FlowGraphBlockNames.OneBitsCounter
-14. **Boolean Arithmetic Nodes**
+15. **Boolean Arithmetic Nodes**
     - Equality (`math/eq`) FlowGraphBlockNames.Equality
     - Boolean NOT (`math/not`) FlowGraphBlockNames.BitwiseNot
     - Boolean AND (`math/and`) FlowGraphBlockNames.BitwiseAnd
@@ -1796,7 +2065,7 @@ export function getAllSupportedNativeNodeTypes(): string[] {
    - Effective JSON Pointer Generation (`pointer/set`) [FlowGraphBlockNames.SetProperty, FlowGraphBlockNames.JsonPointerParser]
    - Pointer Get (`pointer/get`) [FlowGraphBlockNames.GetProperty, FlowGraphBlockNames.JsonPointerParser]
    - Pointer Set (`pointer/set`) [FlowGraphBlockNames.SetProperty, FlowGraphBlockNames.JsonPointerParser]
-   - Pointer Interpolate (`pointer/interpolate`) [FlowGraphBlockNames.ValueInterpolation, FlowGraphBlockNames.JsonPointerParser, FlowGraphBlockNames.PlayAnimation, FlowGraphBlockNames.Easing]
+   - Pointer Interpolate (`pointer/interpolate`) [FlowGraphBlockNames.ValueInterpolation, FlowGraphBlockNames.JsonPointerParser, FlowGraphBlockNames.PlayAnimation, FlowGraphBlockNames.BezierCurveEasing]
 
 ### Animation Control Nodes
 1. **Animation Play** (`animation/start`) FlowGraphBlockNames.PlayAnimation

@@ -1,18 +1,17 @@
 import { Constants } from "../../Engines/constants";
-import type { AbstractEngine } from "../../Engines/abstractEngine";
-import type { Scene } from "../../scene";
-import { Vector4 } from "../../Maths/math.vector";
-import { PostProcess } from "../../PostProcesses/postProcess";
-import type { PostProcessOptions } from "../../PostProcesses/postProcess";
+import { type AbstractEngine } from "../../Engines/abstractEngine";
+import { type Scene } from "../../scene";
+import { Vector4 } from "../../Maths/math.vector.pure";
+import { PostProcess, type PostProcessOptions } from "../../PostProcesses/postProcess.pure";
 import { ShaderLanguage } from "core/Materials/shaderLanguage";
-import { GeometryBufferRenderer } from "../../Rendering/geometryBufferRenderer";
-import { ProceduralTexture } from "core/Materials/Textures/Procedurals/proceduralTexture";
-import type { IProceduralTextureCreationOptions } from "core/Materials/Textures/Procedurals/proceduralTexture";
-import type { IblShadowsRenderPipeline } from "./iblShadowsRenderPipeline";
-import { Observable } from "../../Misc/observable";
+import { GeometryBufferRenderer } from "../../Rendering/geometryBufferRenderer.pure";
+import { ProceduralTexture, type IProceduralTextureCreationOptions } from "core/Materials/Textures/Procedurals/proceduralTexture.pure";
+import { type IblShadowsRenderPipeline } from "./iblShadowsRenderPipeline";
+import { Observable, type EventState } from "../../Misc/observable";
+import { type Nullable } from "../../types";
 
 /**
- * This should not be instanciated directly, as it is part of a scene component
+ * This should not be instantiated directly, as it is part of a scene component
  * @internal
  */
 export class _IblShadowsAccumulationPass {
@@ -29,10 +28,33 @@ export class _IblShadowsAccumulationPass {
     /** Enable the debug view for this pass */
     public debugEnabled: boolean = false;
 
+    private _enabled: boolean = true;
+
     /**
      * Is the effect enabled
      */
-    public enabled: boolean = true;
+    public get enabled(): boolean {
+        return this._enabled;
+    }
+
+    public set enabled(value: boolean) {
+        this._enabled = value;
+        // _render() already gates on `enabled` for _outputTexture, but _oldAccumulationCopy and
+        // _oldPositionCopy have refreshRate = 1 and are rendered by Babylon's generic per-frame
+        // ProceduralTexture refresh loop, entirely independent of `enabled` / `_render()`. Without
+        // disabling them directly here, they keep rendering (and paying a real per-frame texture-view
+        // creation cost) every frame forever, even when the whole pass — and the rest of the IBL
+        // shadows pipeline — has been toggled off (e.g. no shadow casters or receivers in the scene).
+        if (this._outputTexture) {
+            this._outputTexture.isEnabled = value;
+        }
+        if (this._oldAccumulationCopy) {
+            this._oldAccumulationCopy.isEnabled = value;
+        }
+        if (this._oldPositionCopy) {
+            this._oldPositionCopy.isEnabled = value;
+        }
+    }
 
     /**
      * Returns the output texture of the pass.
@@ -207,16 +229,11 @@ export class _IblShadowsAccumulationPass {
         // Need to set all the textures first so that the effect gets created with the proper uniforms.
         this._setOutputTextureBindings();
 
-        let counter = 0;
-        this._scene.onBeforeRenderObservable.add(() => {
-            counter = 0;
-        });
-        this._scene.onAfterRenderTargetsRenderObservable.add(() => {
-            if (++counter == 2) {
-                if (this.enabled && this._outputTexture.isReady()) {
-                    this._setOutputTextureBindings();
-                    this._outputTexture.render();
-                }
+        this._renderWhenGBufferReady = this._render.bind(this);
+        // Don't start rendering until the first vozelization is done.
+        this._renderPipeline.onVoxelizationCompleteObservable.addOnce(() => {
+            if (this._scene.geometryBufferRenderer) {
+                this._scene.geometryBufferRenderer.getGBuffer().onAfterRenderObservable.add(this._renderWhenGBufferReady);
             }
         });
 
@@ -284,7 +301,7 @@ export class _IblShadowsAccumulationPass {
         this._oldPositionCopy.onBeforeGenerationObservable.add(this._updatePositionCopy.bind(this));
     }
 
-    private _setOutputTextureBindings() {
+    private _setOutputTextureBindings(): boolean {
         const remanence = this._isMoving ? this.remanence : 0.99;
         this._accumulationParams.set(remanence, this.reset ? 1.0 : 0.0, this._renderPipeline.voxelGridSize, 0.0);
         this._outputTexture.setTexture("spatialBlurSampler", this._renderPipeline._getSpatialBlurTexture());
@@ -294,7 +311,7 @@ export class _IblShadowsAccumulationPass {
 
         const geometryBufferRenderer = this._scene.geometryBufferRenderer;
         if (!geometryBufferRenderer) {
-            return;
+            return false;
         }
         const velocityIndex = geometryBufferRenderer.getTextureIndex(GeometryBufferRenderer.VELOCITY_LINEAR_TEXTURE_TYPE);
         this._outputTexture.setTexture("motionSampler", geometryBufferRenderer.getGBuffer().textures[velocityIndex]);
@@ -303,17 +320,30 @@ export class _IblShadowsAccumulationPass {
 
         this.reset = false;
         this._isMoving = false;
+        return true;
     }
 
     private _updatePositionCopy() {
         const geometryBufferRenderer = this._scene.geometryBufferRenderer;
-        const index = geometryBufferRenderer!.getTextureIndex(GeometryBufferRenderer.POSITION_TEXTURE_TYPE);
-        this._oldPositionCopy.setTexture("textureSampler", geometryBufferRenderer!.getGBuffer().textures[index]);
+        if (geometryBufferRenderer) {
+            const index = geometryBufferRenderer.getTextureIndex(GeometryBufferRenderer.POSITION_TEXTURE_TYPE);
+            this._oldPositionCopy.setTexture("textureSampler", geometryBufferRenderer.getGBuffer().textures[index]);
+        }
     }
 
     private _setAccumulationCopyBindings() {
         this._oldAccumulationCopy.setTexture("textureSampler", this._outputTexture);
     }
+
+    private _render() {
+        if (this.enabled && this._outputTexture.isReady() && this._outputTexture.getEffect()?.isReady()) {
+            if (this._setOutputTextureBindings()) {
+                this._outputTexture.render();
+            }
+        }
+    }
+
+    private _renderWhenGBufferReady: Nullable<(eventData: number, eventState: EventState) => void> = null;
 
     /**
      * Called by render pipeline when canvas resized.
@@ -324,6 +354,10 @@ export class _IblShadowsAccumulationPass {
             width: Math.max(1.0, Math.floor(this._engine.getRenderWidth() * scaleFactor)),
             height: Math.max(1.0, Math.floor(this._engine.getRenderHeight() * scaleFactor)),
         };
+        // Don't resize if the size is the same as the current size.
+        if (this._outputTexture.getSize().width === newSize.width && this._outputTexture.getSize().height === newSize.height) {
+            return;
+        }
         this._outputTexture.resize(newSize, false);
         this._oldAccumulationCopy.resize(newSize, false);
         this._oldPositionCopy.resize({ width: this._engine.getRenderWidth(), height: this._engine.getRenderHeight() }, false);
@@ -355,6 +389,10 @@ export class _IblShadowsAccumulationPass {
      * Disposes the associated resources
      */
     public dispose() {
+        if (this._scene.geometryBufferRenderer && this._renderWhenGBufferReady) {
+            const gBuffer = this._scene.geometryBufferRenderer.getGBuffer();
+            gBuffer.onAfterRenderObservable.removeCallback(this._renderWhenGBufferReady);
+        }
         this._disposeTextures();
         if (this._debugPassPP) {
             this._debugPassPP.dispose();

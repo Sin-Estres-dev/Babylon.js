@@ -1,17 +1,17 @@
 /* eslint-disable @typescript-eslint/naming-convention */
-import type { Nullable } from "core/types";
+import { type Nullable } from "core/types";
 import { Observable } from "core/Misc/observable";
 import { Vector3 } from "core/Maths/math.vector";
-import type { TransformNode } from "core/Meshes/transformNode";
-import type { Scene } from "core/scene";
+import { type TransformNode } from "core/Meshes/transformNode";
+import { type Scene } from "core/scene";
 import { Control3D } from "./control3D";
 import { CreateBox } from "core/Meshes/Builders/boxBuilder";
 import { PointerDragBehavior } from "core/Behaviors/Meshes/pointerDragBehavior";
-import type { AbstractMesh } from "core/Meshes/abstractMesh";
+import { type AbstractMesh } from "core/Meshes/abstractMesh";
 import { SceneLoader } from "core/Loading/sceneLoader";
-import { MRDLSliderBarMaterial } from "../materials/mrdl/mrdlSliderBarMaterial";
-import { MRDLSliderThumbMaterial } from "../materials/mrdl/mrdlSliderThumbMaterial";
-import { MRDLBackplateMaterial } from "../materials/mrdl/mrdlBackplateMaterial";
+import { MRDLSliderBarMaterial } from "../materials/mrdl/mrdlSliderBarMaterial.pure";
+import { MRDLSliderThumbMaterial } from "../materials/mrdl/mrdlSliderThumbMaterial.pure";
+import { MRDLBackplateMaterial } from "../materials/mrdl/mrdlBackplateMaterial.pure";
 import { Tools } from "core/Misc/tools";
 
 const SLIDER_MIN: number = 0;
@@ -221,6 +221,7 @@ export class Slider3D extends Control3D {
         sliderBackplate.visibility = 0;
         sliderBackplate.scaling = new Vector3(1, 0.5, 0.8);
         const baseUrl = Tools.GetAssetUrl(Slider3D.MODEL_BASE_URL);
+        // eslint-disable-next-line @typescript-eslint/no-floating-promises, github/no-then
         SceneLoader.ImportMeshAsync(undefined, baseUrl, Slider3D.MODEL_FILENAME, scene).then((result) => {
             // make all meshes not pickable. Required meshes' pickable state will be set later.
             for (const m of result.meshes) {

@@ -1,17 +1,18 @@
 import { Epsilon } from "core/Maths/math.constants";
-import { Matrix, TmpVectors, Vector3 } from "core/Maths/math.vector";
+import { Matrix, TmpVectors, Vector3 } from "core/Maths/math.vector.pure";
 import { BuildArray } from "core/Misc/arrayTools";
 import { IntersectionInfo } from "../Collisions/intersectionInfo";
-import type { BoundingBox } from "./boundingBox";
-import type { BoundingSphere } from "./boundingSphere";
-import type { DeepImmutable, float, Nullable } from "core/types";
-import type { Plane } from "core/Maths/math.plane";
-import type { AbstractMesh } from "core/Meshes/abstractMesh";
+import { type BoundingInfo } from "./boundingInfo";
+import { type BoundingBox } from "./boundingBox";
+import { type BoundingSphere } from "./boundingSphere";
+import { type DeepImmutable, type float, type Nullable } from "core/types";
+import { type Plane } from "core/Maths/math.plane";
+import { type AbstractMesh } from "core/Meshes/abstractMesh";
 import { PickingInfo } from "core/Collisions/pickingInfo";
 import { EngineStore } from "core/Engines/engineStore";
-import type { Scene } from "core/scene";
-import type { Camera } from "core/Cameras/camera";
-import type { Mesh } from "core/Meshes/mesh";
+import { type Scene } from "core/scene";
+import { type Camera } from "core/Cameras/camera";
+import { type Mesh } from "core/Meshes/mesh";
 import { _ImportHelper } from "core/import.helper";
 
 /**
@@ -187,7 +188,7 @@ export class Ray {
 
     /**
      * Checks if the ray intersects a box
-     * This does not account for the ray lenght by design to improve perfs.
+     * This does not account for the ray length by design to improve perfs.
      * @param box the bounding box to check
      * @param intersectionTreshold extra extend to be added to the BoundingBox in all direction
      * @returns if the box was hit
@@ -267,7 +268,7 @@ export class Ray {
 
         //check if the distance is longer than the predefined length.
         const distance = Vector3.Dot(edge2, qvec) * invdet;
-        if (distance > this.length) {
+        if (distance > this.length || distance < 0) {
             return null;
         }
 
@@ -430,14 +431,14 @@ export class Ray {
         const c = Vector3.Dot(v, v); // always >= 0
         const d = Vector3.Dot(u, w);
         const e = Vector3.Dot(v, w);
-        const D = a * c - b * b; // always >= 0
+        const discriminant = a * c - b * b; // always >= 0
         let sN: number,
-            sD = D; // sc = sN / sD, default sD = D >= 0
+            sD = discriminant; // sc = sN / sD, default sD = D >= 0
         let tN: number,
-            tD = D; // tc = tN / tD, default tD = D >= 0
+            tD = discriminant; // tc = tN / tD, default tD = D >= 0
 
         // compute the line parameters of the two closest points
-        if (D < Ray._Smallnum) {
+        if (discriminant < Ray._Smallnum) {
             // the lines are almost parallel
             sN = 0.0; // force using point P0 on segment S1
             sD = 1.0; // to prevent possible division by 0.0 later
@@ -690,8 +691,8 @@ export class Ray {
         const farScreenSource = TmpVectors.Vector3[1].copyFromFloats(nearScreenSource.x, nearScreenSource.y, 1.0 - 1e-8);
         const nearVec3 = TmpVectors.Vector3[2];
         const farVec3 = TmpVectors.Vector3[3];
-        Vector3._UnprojectFromInvertedMatrixToRef(nearScreenSource, matrix, nearVec3);
-        Vector3._UnprojectFromInvertedMatrixToRef(farScreenSource, matrix, farVec3);
+        Vector3.TransformCoordinatesToRef(nearScreenSource, matrix, nearVec3);
+        Vector3.TransformCoordinatesToRef(farScreenSource, matrix, farVec3);
 
         this.origin.copyFrom(nearVec3);
         farVec3.subtractToRef(nearVec3, this.direction);
@@ -741,7 +742,7 @@ export function CreatePickingRayToRef(
 ): Scene {
     const engine = scene.getEngine();
 
-    if (!camera && !(camera = scene.activeCamera!)) {
+    if (!camera && !(camera = scene.activeCamera!) && !(camera = scene.cameraToUseForPointers)) {
         return scene;
     }
 
@@ -799,7 +800,7 @@ export function CreatePickingRayInCameraSpaceToRef(scene: Scene, x: number, y: n
 
     const engine = scene.getEngine();
 
-    if (!camera && !(camera = scene.activeCamera!)) {
+    if (!camera && !(camera = scene.activeCamera!) && !(camera = scene.cameraToUseForPointers!)) {
         throw new Error("Active camera not set");
     }
 
@@ -828,6 +829,20 @@ function InternalPickForMesh(
 ) {
     const ray = rayFunction(world, mesh.enableDistantPicking);
 
+    return InternalPickForMeshWithRay(pickingInfo, mesh, world, ray, fastCheck, onlyBoundingInfo, trianglePredicate, skipBoundingInfo);
+}
+
+// Used when a caller already has the mesh-local ray and wants to avoid rebuilding it through rayFunction.
+function InternalPickForMeshWithRay(
+    pickingInfo: Nullable<PickingInfo>,
+    mesh: AbstractMesh,
+    world: Matrix,
+    ray: Ray,
+    fastCheck?: boolean,
+    onlyBoundingInfo?: boolean,
+    trianglePredicate?: TrianglePickingPredicate,
+    skipBoundingInfo?: boolean
+) {
     const result = mesh.intersects(ray, fastCheck, trianglePredicate, onlyBoundingInfo, world, skipBoundingInfo);
     if (!result || !result.hit) {
         return null;
@@ -838,6 +853,40 @@ function InternalPickForMesh(
     }
 
     return result;
+}
+
+function GetThinInstancePickingIntersectionThreshold(className: string, mesh: AbstractMesh): number {
+    return className === "InstancedLinesMesh" || className === "LinesMesh" ? (mesh as any).intersectionThreshold : 0;
+}
+
+function GetThinInstanceRawBoundingInfo(mesh: AbstractMesh): { rawBoundingInfo: Nullable<BoundingInfo>; intersectionThreshold: number } {
+    const className = mesh.getClassName();
+
+    // GreasedLineMesh has a custom width-aware pick path, so the generic raw sphere+box precheck is not safe there.
+    if (className === "GreasedLineMesh") {
+        return { rawBoundingInfo: null, intersectionThreshold: 0 };
+    }
+
+    const rawBoundingInfo = mesh.rawBoundingInfo;
+
+    return { rawBoundingInfo, intersectionThreshold: rawBoundingInfo ? GetThinInstancePickingIntersectionThreshold(className, mesh) : 0 };
+}
+
+// Returns null when the raw-bounds precheck rejects; otherwise returns the mesh-local thin-instance ray to reuse downstream.
+function ThinInstanceIntersectsRawBoundingInfo(
+    rayFunction: (world: Matrix, enableDistantPicking: boolean) => Ray,
+    mesh: AbstractMesh,
+    world: Matrix,
+    rawBoundingInfo: BoundingInfo,
+    intersectionThreshold: number
+): Nullable<Ray> {
+    const ray = rayFunction(world, mesh.enableDistantPicking);
+
+    if (!ray.intersectsSphere(rawBoundingInfo.boundingSphere, intersectionThreshold) || !ray.intersectsBox(rawBoundingInfo.boundingBox, intersectionThreshold)) {
+        return null;
+    }
+
+    return ray;
 }
 
 function InternalPick(
@@ -853,6 +902,7 @@ function InternalPick(
     const computeWorldMatrixForCamera = !!(scene.activeCameras && scene.activeCameras.length > 1 && scene.cameraToUseForPointers !== scene.activeCamera);
     const currentCamera = scene.cameraToUseForPointers || scene.activeCamera;
     const picker = PickingCustomization.internalPickerForMesh || InternalPickForMesh;
+    const useFastPath = picker === InternalPickForMesh;
 
     for (let meshIndex = 0; meshIndex < scene.meshes.length; meshIndex++) {
         const mesh = scene.meshes[meshIndex];
@@ -876,22 +926,39 @@ function InternalPick(
                     // the user only asked for a bounding info check so we can return
                     return result;
                 }
-                const tmpMatrix = TmpVectors.Matrix[1];
-                const thinMatrices = (mesh as Mesh).thinInstanceGetWorldMatrices();
-                for (let index = 0; index < thinMatrices.length; index++) {
-                    if (predicate && !predicate(mesh, index)) {
-                        continue;
-                    }
-                    const thinMatrix = thinMatrices[index];
-                    thinMatrix.multiplyToRef(world, tmpMatrix);
-                    const result = picker(pickingInfo, rayFunction, mesh, tmpMatrix, fastCheck, onlyBoundingInfo, trianglePredicate, true);
+                const { rawBoundingInfo: thinInstanceRawBoundingInfo, intersectionThreshold: thinInstanceIntersectionThreshold } = GetThinInstanceRawBoundingInfo(mesh);
+                const thinMatrixData = (mesh as Mesh)._thinInstanceDataStorage.matrixData;
+                if (thinMatrixData) {
+                    const thinMatrix = TmpVectors.Matrix[0];
+                    const combinedWorld = TmpVectors.Matrix[1];
+                    const instancesCount = Math.min((mesh as Mesh).thinInstanceCount, thinMatrixData.length >> 4);
+                    for (let index = 0; index < instancesCount; index++) {
+                        if (predicate && !predicate(mesh, index)) {
+                            continue;
+                        }
+                        Matrix.FromArrayToRef(thinMatrixData, index << 4, thinMatrix);
+                        thinMatrix.multiplyToRef(world, combinedWorld);
+                        const thinInstanceRay =
+                            useFastPath && thinInstanceRawBoundingInfo
+                                ? ThinInstanceIntersectsRawBoundingInfo(rayFunction, mesh, combinedWorld, thinInstanceRawBoundingInfo, thinInstanceIntersectionThreshold)
+                                : null;
 
-                    if (result) {
-                        pickingInfo = result;
-                        pickingInfo.thinInstanceIndex = index;
+                        if (useFastPath && thinInstanceRawBoundingInfo && !thinInstanceRay) {
+                            continue;
+                        }
 
-                        if (fastCheck) {
-                            return pickingInfo;
+                        const result: Nullable<PickingInfo> =
+                            useFastPath && thinInstanceRay
+                                ? InternalPickForMeshWithRay(pickingInfo, mesh, combinedWorld, thinInstanceRay, fastCheck, onlyBoundingInfo, trianglePredicate, true)
+                                : picker(pickingInfo, rayFunction, mesh, combinedWorld, fastCheck, onlyBoundingInfo, trianglePredicate, true);
+
+                        if (result) {
+                            pickingInfo = result;
+                            pickingInfo.thinInstanceIndex = index;
+
+                            if (fastCheck) {
+                                return pickingInfo;
+                            }
                         }
                     }
                 }
@@ -925,6 +992,7 @@ function InternalMultiPick(
     const computeWorldMatrixForCamera = !!(scene.activeCameras && scene.activeCameras.length > 1 && scene.cameraToUseForPointers !== scene.activeCamera);
     const currentCamera = scene.cameraToUseForPointers || scene.activeCamera;
     const picker = PickingCustomization.internalPickerForMesh || InternalPickForMesh;
+    const useFastPath = picker === InternalPickForMesh;
 
     for (let meshIndex = 0; meshIndex < scene.meshes.length; meshIndex++) {
         const mesh = scene.meshes[meshIndex];
@@ -943,19 +1011,36 @@ function InternalMultiPick(
         if (mesh.hasThinInstances && (mesh as Mesh).thinInstanceEnablePicking) {
             const result = picker(null, rayFunction, mesh, world, true, true, trianglePredicate);
             if (result) {
-                const tmpMatrix = TmpVectors.Matrix[1];
-                const thinMatrices = (mesh as Mesh).thinInstanceGetWorldMatrices();
-                for (let index = 0; index < thinMatrices.length; index++) {
-                    if (predicate && !predicate(mesh, index)) {
-                        continue;
-                    }
-                    const thinMatrix = thinMatrices[index];
-                    thinMatrix.multiplyToRef(world, tmpMatrix);
-                    const result = picker(null, rayFunction, mesh, tmpMatrix, false, false, trianglePredicate, true);
+                const { rawBoundingInfo: thinInstanceRawBoundingInfo, intersectionThreshold: thinInstanceIntersectionThreshold } = GetThinInstanceRawBoundingInfo(mesh);
+                const thinMatrixData = (mesh as Mesh)._thinInstanceDataStorage.matrixData;
+                if (thinMatrixData) {
+                    const thinMatrix = TmpVectors.Matrix[0];
+                    const combinedWorld = TmpVectors.Matrix[1];
+                    const instancesCount = Math.min((mesh as Mesh).thinInstanceCount, thinMatrixData.length >> 4);
+                    for (let index = 0; index < instancesCount; index++) {
+                        if (predicate && !predicate(mesh, index)) {
+                            continue;
+                        }
+                        Matrix.FromArrayToRef(thinMatrixData, index << 4, thinMatrix);
+                        thinMatrix.multiplyToRef(world, combinedWorld);
+                        const thinInstanceRay =
+                            useFastPath && thinInstanceRawBoundingInfo
+                                ? ThinInstanceIntersectsRawBoundingInfo(rayFunction, mesh, combinedWorld, thinInstanceRawBoundingInfo, thinInstanceIntersectionThreshold)
+                                : null;
 
-                    if (result) {
-                        result.thinInstanceIndex = index;
-                        pickingInfos.push(result);
+                        if (useFastPath && thinInstanceRawBoundingInfo && !thinInstanceRay) {
+                            continue;
+                        }
+
+                        const result: Nullable<PickingInfo> =
+                            useFastPath && thinInstanceRay
+                                ? InternalPickForMeshWithRay(null, mesh, combinedWorld, thinInstanceRay, false, false, trianglePredicate, true)
+                                : picker(null, rayFunction, mesh, combinedWorld, false, false, trianglePredicate, true);
+
+                        if (result) {
+                            result.thinInstanceIndex = index;
+                            pickingInfos.push(result);
+                        }
                     }
                 }
             }

@@ -1,14 +1,15 @@
+/* eslint-disable github/no-then */
+/* eslint-disable @typescript-eslint/no-floating-promises */
 import * as React from "react";
-import type { GlobalState } from "../globalState";
+import { type GlobalState } from "../globalState";
 
 import { Engine } from "core/Engines/engine";
 import { WebGPUEngine } from "core/Engines/webgpuEngine";
 import { SceneLoader } from "core/Loading/sceneLoader";
 import { GLTFFileLoader } from "loaders/glTF/glTFFileLoader";
 import { Scene } from "core/scene";
-import type { Vector3 } from "core/Maths/math.vector";
-import type { ArcRotateCamera } from "core/Cameras/arcRotateCamera";
-import type { FramingBehavior } from "core/Behaviors/Cameras/framingBehavior";
+import { type ArcRotateCamera } from "core/Cameras/arcRotateCamera";
+import { type FramingBehavior } from "core/Behaviors/Cameras/framingBehavior";
 import { EnvironmentTools } from "../tools/environmentTools";
 import { Tools } from "core/Misc/tools";
 import { FilesInput } from "core/Misc/filesInput";
@@ -16,28 +17,30 @@ import { Animation } from "core/Animations/animation";
 import { CreatePlane } from "core/Meshes/Builders/planeBuilder";
 
 import "core/Helpers/sceneHelpers";
+import "core/Loading/loadingScreen";
+import "core/Culling/ray";
 
 import "../scss/renderingZone.scss";
 import { PBRBaseMaterial } from "core/Materials/PBR/pbrBaseMaterial";
-import { Texture } from "core/Materials/Textures/texture";
-import type { ITextureCreationOptions } from "core/Materials/Textures/texture";
+import { Texture, type ITextureCreationOptions } from "core/Materials/Textures/texture";
 import { PBRMaterial } from "core/Materials/PBR/pbrMaterial";
-import type { AbstractEngine } from "core/Engines/abstractEngine";
+import { type AbstractEngine } from "core/Engines/abstractEngine";
 import { setOpenGLOrientationForUV, useOpenGLOrientationForUV } from "core/Compat/compatibilityOptions";
 import { ImageProcessingConfiguration } from "core/Materials/imageProcessingConfiguration";
+import { LoadProjectFileAsync } from "shared-ui-components/projects/projectFile";
+import { DataStorage } from "core/Misc/dataStorage";
 
-function getFileExtension(str: string): string {
+function GetFileExtension(str: string): string {
     return str.split(".").pop() || "";
 }
 
-function isTextureAsset(extension: string): boolean {
+function IsTextureAsset(extension: string): boolean {
     switch (extension.toLowerCase()) {
         case "ktx":
         case "ktx2":
         case "png":
         case "jpg":
         case "jpeg":
-        case "exr":
         case "webp": {
             return true;
         }
@@ -46,12 +49,12 @@ function isTextureAsset(extension: string): boolean {
     return false;
 }
 
+function IsProjectAsset(extension: string): boolean {
+    return extension.toLowerCase() === "babylonproj";
+}
+
 interface IRenderingZoneProps {
     globalState: GlobalState;
-    assetUrl?: string;
-    autoRotate?: boolean;
-    cameraPosition?: Vector3;
-    toneMapping?: number;
     expanded: boolean;
     onEngineCreated?: (engine: AbstractEngine) => void;
 }
@@ -64,14 +67,16 @@ export class RenderingZone extends React.Component<IRenderingZoneProps> {
     private _engine: AbstractEngine;
     private _scene: Scene;
     private _canvas: HTMLCanvasElement;
+    private _restoreInspector = false;
 
     public constructor(props: IRenderingZoneProps) {
         super(props);
     }
 
+    // eslint-disable-next-line @typescript-eslint/naming-convention
     async initEngine() {
         const useWebGPU = location.href.indexOf("webgpu") !== -1 && !!(navigator as any).gpu;
-        const antialias = !this.props.globalState.commerceMode;
+        const antialias = true;
 
         this._canvas = document.getElementById("renderCanvas") as HTMLCanvasElement;
         if (useWebGPU) {
@@ -88,7 +93,6 @@ export class RenderingZone extends React.Component<IRenderingZoneProps> {
                 premultipliedAlpha: false,
                 preserveDrawingBuffer: true,
                 antialias: antialias,
-                forceSRGBBufferSupportState: this.props.globalState.commerceMode,
             });
         }
 
@@ -117,17 +121,23 @@ export class RenderingZone extends React.Component<IRenderingZoneProps> {
             () => {
                 Tools.ClearLogCache();
                 if (this._scene) {
-                    this.props.globalState.isDebugLayerEnabled = this.props.globalState.currentScene.debugLayer.isVisible();
-
                     if (this.props.globalState.isDebugLayerEnabled) {
-                        this._scene.debugLayer.hide();
+                        this.props.globalState.hideDebugLayer();
+                        this._restoreInspector = true;
                     }
                 }
             },
-            null,
+            () => {
+                // Ensure we stop any existing render loop when reloading, because if there was a previous scene loaded from the URL
+                // the filesInput will not know about it, and so it won't call stopRenderLoop.
+                this._engine.stopRenderLoop();
+                filesInput.reload();
+            },
             (file, scene, message) => {
                 this.props.globalState.onError.notifyObservers({ message: message });
-            }
+            },
+            false,
+            true
         );
 
         filesInput.onProcessFileCallback = (file, name, extension, setSceneFileToLoad) => {
@@ -135,6 +145,7 @@ export class RenderingZone extends React.Component<IRenderingZoneProps> {
                 switch (extension.toLowerCase()) {
                     case "dds":
                     case "env":
+                    case "exr":
                     case "hdr": {
                         FilesInput.FilesToLoad[name] = file;
                         EnvironmentTools.SkyboxPath = "file:" + (file as any).correctName;
@@ -142,7 +153,7 @@ export class RenderingZone extends React.Component<IRenderingZoneProps> {
                         return false;
                     }
                     default: {
-                        if (isTextureAsset(extension)) {
+                        if (IsTextureAsset(extension) || IsProjectAsset(extension)) {
                             setSceneFileToLoad(file);
                         }
 
@@ -154,30 +165,44 @@ export class RenderingZone extends React.Component<IRenderingZoneProps> {
             return true;
         };
 
-        filesInput.loadAsync = (sceneFile, onProgress) => {
+        filesInput.loadAsync = async (sceneFile, onProgress) => {
+            const sceneFileName = ((sceneFile as any).correctName as string | undefined) ?? sceneFile.name;
+            const sceneFileExtension = GetFileExtension(sceneFileName);
+            if (IsProjectAsset(sceneFileExtension)) {
+                const scene = new Scene(this._engine);
+                try {
+                    await LoadProjectFileAsync(scene, sceneFile);
+                } catch (error) {
+                    scene.dispose();
+                    throw error;
+                }
+                return scene;
+            }
+
             const filesToLoad = filesInput.filesToLoad;
             if (filesToLoad.length === 1) {
                 const fileName = (filesToLoad[0] as any).correctName as string;
-                const fileExtension = getFileExtension(fileName);
-                if (isTextureAsset(fileExtension)) {
-                    return Promise.resolve(this.loadTextureAsset(`file:${fileName}`));
+                const fileExtension = GetFileExtension(fileName);
+                if (IsTextureAsset(fileExtension)) {
+                    return await Promise.resolve(this.loadTextureAsset(`file:${fileName}`));
                 }
             }
 
             this._engine.clearInternalTexturesCache();
 
-            return SceneLoader.LoadAsync("file:", sceneFile, this._engine, onProgress);
+            return await SceneLoader.LoadAsync("file:", sceneFile, this._engine, onProgress);
         };
 
         filesInput.monitorElementForDragNDrop(this._canvas);
 
         this.props.globalState.filesInput = filesInput;
+        this.props.globalState.onFilesInputReady.notifyObservers();
 
         window.addEventListener("keydown", (event) => {
             // Press R to reload
             if (event.keyCode === 82 && event.target && (event.target as HTMLElement).nodeName !== "INPUT" && this._scene) {
-                if (this.props.assetUrl) {
-                    this.loadAssetFromUrl(this.props.assetUrl);
+                if (this.props.globalState.assetUrl) {
+                    this.loadAssetFromUrl(this.props.globalState.assetUrl);
                 } else {
                     filesInput.reload();
                 }
@@ -186,15 +211,17 @@ export class RenderingZone extends React.Component<IRenderingZoneProps> {
     }
 
     prepareCamera() {
+        let camera = this._scene.activeCamera as ArcRotateCamera;
         // Attach camera to canvas inputs
-        if (!this._scene.activeCamera) {
+        if (!camera) {
             this._scene.createDefaultCamera(true);
 
-            const camera = this._scene.activeCamera! as ArcRotateCamera;
+            camera = this._scene.activeCamera! as ArcRotateCamera;
 
-            if (this._currentPluginName === "gltf" || this._currentPluginName === "obj") {
+            if (this._currentPluginName === "gltf" || this._currentPluginName === "obj" || this._currentPluginName === "fbx") {
                 // glTF assets use a +Z forward convention while the default camera faces +Z. Rotate the camera to look at the front of the asset.
                 // We do this same for obj as it matches other viewers, but obj does not specify a forward convention.
+                // The FBX loader applies the same right-handed-to-left-handed flip as glTF, so its assets share the +Z forward convention.
                 camera.alpha += Math.PI;
             }
 
@@ -214,7 +241,7 @@ export class RenderingZone extends React.Component<IRenderingZoneProps> {
                 framingBehavior.zoomOnBoundingInfo(worldExtends.min, worldExtends.max);
             }
 
-            if (this.props.autoRotate) {
+            if (this.props.globalState.autoRotate) {
                 camera.useAutoRotationBehavior = true;
             }
 
@@ -224,14 +251,15 @@ export class RenderingZone extends React.Component<IRenderingZoneProps> {
             camera.wheelDeltaPercentage = 0.01;
             camera.pinchDeltaPercentage = 0.01;
 
-            if (this.props.cameraPosition) {
+            if (this.props.globalState.cameraPosition) {
                 camera.lowerRadiusLimit = null;
-                camera.setPosition(this.props.cameraPosition);
+                camera.setPosition(this.props.globalState.cameraPosition);
                 camera.lowerRadiusLimit = camera.radius;
             }
         }
 
-        this._scene.activeCamera!.attachControl();
+        camera.attachControl();
+        return camera;
     }
 
     handleErrors() {
@@ -288,9 +316,9 @@ export class RenderingZone extends React.Component<IRenderingZoneProps> {
     onSceneLoaded(filename: string) {
         this._scene.skipFrustumClipping = true;
 
-        if (this.props.toneMapping !== undefined) {
+        if (this.props.globalState.toneMapping !== undefined) {
             this._scene.imageProcessingConfiguration.toneMappingEnabled = true;
-            this._scene.imageProcessingConfiguration.toneMappingType = this.props.toneMapping;
+            this._scene.imageProcessingConfiguration.toneMappingType = this.props.globalState.toneMapping;
         } else if (this.props.globalState.commerceMode) {
             this._scene.imageProcessingConfiguration.toneMappingEnabled = true;
             this._scene.imageProcessingConfiguration.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_KHR_PBR_NEUTRAL;
@@ -298,13 +326,33 @@ export class RenderingZone extends React.Component<IRenderingZoneProps> {
 
         this.props.globalState.onSceneLoaded.notifyObservers({ scene: this._scene, filename: filename });
 
-        this.prepareCamera();
+        // The FBX loader creates animation groups but does not auto-play them the way the glTF loader does.
+        // Treat FBX assets like glTF in the Sandbox by playing the first animation group (looped) on load.
+        if (this._currentPluginName === "fbx" && this._scene.animationGroups.length > 0) {
+            this._scene.animationGroups[0].start(true);
+        }
+
+        const camera = this.prepareCamera();
         this.prepareLighting();
         this.handleErrors();
 
-        if (this.props.globalState.isDebugLayerEnabled) {
+        if (this._restoreInspector) {
+            this._restoreInspector = false;
             this.props.globalState.showDebugLayer();
         }
+
+        this._scene.executeWhenReady(() => {
+            this._engine.runRenderLoop(() => {
+                // NOTE: this logic to adjust camera parameters based on radius is copied in viewer.ts.
+                // Please keep them in sync.
+                // Adapt the camera sensibility based on the distance to the object
+                camera.panningSensibility = 5000 / camera.radius;
+                // Update the camera speed based on the camera's distance from the target.
+                // TODO: This makes mouse wheel zooming behave well, but makes mouse based rotation a bit worse.
+                camera.speed = camera.radius * 0.2;
+                this._scene.render();
+            });
+        });
 
         delete this._currentPluginName;
     }
@@ -333,8 +381,10 @@ export class RenderingZone extends React.Component<IRenderingZoneProps> {
                 texture.wrapU = Texture.CLAMP_ADDRESSMODE;
                 texture.wrapV = Texture.CLAMP_ADDRESSMODE;
 
-                scene.debugLayer.show();
-                scene.debugLayer.select(texture, "PREVIEW");
+                if (scene.debugLayer) {
+                    scene.debugLayer.show(); // eslint-disable-line @typescript-eslint/no-floating-promises
+                    scene.debugLayer.select(texture, "PREVIEW");
+                }
             },
             onError: (message, exception) => {
                 this.props.globalState.onError.notifyObservers({ scene: scene, message: message || exception.message || "Failed to load texture" });
@@ -354,11 +404,34 @@ export class RenderingZone extends React.Component<IRenderingZoneProps> {
     loadAssetFromUrl(assetUrl: string) {
         const rootUrl = Tools.GetFolderPath(assetUrl);
         const fileName = Tools.GetFilename(assetUrl);
-        const fileExtension = getFileExtension(fileName);
+        // Strip any query string / hash fragment before detecting the extension and
+        // naming the bundled File. Signed asset URLs (e.g. "scene.babylonproj?sig=...")
+        // would otherwise defeat extension detection and produce awkward file names.
+        const cleanFileName = fileName.split(/[?#]/)[0] || fileName;
+        const fileExtension = GetFileExtension(cleanFileName);
 
         this._engine.clearInternalTexturesCache();
 
-        const promise = isTextureAsset(fileExtension) ? Promise.resolve(this.loadTextureAsset(assetUrl)) : SceneLoader.LoadAsync(rootUrl, fileName, this._engine);
+        const promise = IsTextureAsset(fileExtension)
+            ? Promise.resolve(this.loadTextureAsset(assetUrl))
+            : IsProjectAsset(fileExtension)
+              ? (async () => {
+                    const response = await fetch(assetUrl);
+                    if (!response.ok) {
+                        throw new Error(`Unable to load ${cleanFileName}: ${response.statusText}`);
+                    }
+                    const projectBlob = await response.blob();
+                    const scene = new Scene(this._engine);
+                    const projectFile = new File([projectBlob], cleanFileName, { type: projectBlob.type || "application/octet-stream" });
+                    try {
+                        await LoadProjectFileAsync(scene, projectFile);
+                    } catch (error) {
+                        scene.dispose();
+                        throw error;
+                    }
+                    return scene;
+                })()
+              : SceneLoader.LoadAsync(rootUrl, fileName, this._engine);
 
         promise
             .then((scene) => {
@@ -368,16 +441,7 @@ export class RenderingZone extends React.Component<IRenderingZoneProps> {
 
                 this._scene = scene;
 
-                this.onSceneLoaded(fileName);
-
-                scene.whenReadyAsync().then(() => {
-                    const camera = scene.activeCamera! as ArcRotateCamera;
-                    this._engine.runRenderLoop(() => {
-                        // Adapt the camera sensibility based on the distance to the object
-                        camera.panningSensibility = 5000 / camera.radius;
-                        scene.render();
-                    });
-                });
+                this.onSceneLoaded(cleanFileName);
             })
             .catch((reason) => {
                 this.props.globalState.onError.notifyObservers({ message: reason.message });
@@ -385,8 +449,8 @@ export class RenderingZone extends React.Component<IRenderingZoneProps> {
     }
 
     loadAsset() {
-        if (this.props.assetUrl) {
-            this.loadAssetFromUrl(this.props.assetUrl);
+        if (this.props.globalState.assetUrl) {
+            this.loadAssetFromUrl(this.props.globalState.assetUrl);
             return;
         }
     }
@@ -409,7 +473,25 @@ export class RenderingZone extends React.Component<IRenderingZoneProps> {
             if (this._currentPluginName === "gltf") {
                 const loader = plugin as GLTFFileLoader;
                 loader.transparencyAsCoverage = this.props.globalState.commerceMode;
+
                 loader.validate = true;
+
+                // This intentionally relies on an internal Inspector storage contract. Sandbox
+                // and Inspector are separate bundles, so they cannot currently share the service
+                // that applies these options. Keep this in sync with GLTFLoaderOptionsServiceDefinition
+                // and do not replicate this cross-bundle coupling elsewhere without careful consideration.
+                // Apply glTF loader options persisted by the inspector (e.g. useOpenPBR).
+                // The inspector's GLTFLoaderOptionsService applies these via its own
+                // OnPluginActivatedObservable subscription, but that subscription is only
+                // registered when the inspector is first opened. This read ensures persisted
+                // settings are applied even on the initial page load before the inspector opens.
+                // Key format mirrors SettingsStore: Babylon/<namespace>/<settingKey>.
+                const inspectorLoaderOptions = DataStorage.ReadJson<Record<string, unknown>>("Babylon/Inspector/glTFLoaderOptions", {});
+                for (const [key, value] of Object.entries(inspectorLoaderOptions)) {
+                    if (value !== null) {
+                        (loader as unknown as Record<string, unknown>)[key] = value;
+                    }
+                }
 
                 loader.onExtensionLoadedObservable.add((extension: import("loaders/glTF/index").IGLTFLoaderExtension) => {
                     this.props.globalState.glTFLoaderExtensions[extension.name] = extension;

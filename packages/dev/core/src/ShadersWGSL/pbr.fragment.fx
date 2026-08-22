@@ -1,3 +1,5 @@
+#define PBR_FRAGMENT_SHADER
+
 #define CUSTOM_FRAGMENT_BEGIN
 
 #include<prePassDeclaration>[SCENE_MRT_COUNT]
@@ -20,6 +22,7 @@
 #include<fogFragmentDeclaration>
 
 // Helper Functions
+#include<textureRepetitionFunctions>
 #include<helperFunctions>
 #include<subSurfaceScatteringFunctions>
 #include<importanceSampling>
@@ -72,15 +75,15 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     var albedoOpacityOut: albedoOpacityOutParams;
 
 #ifdef ALBEDO
-    var albedoTexture: vec4f = textureSample(albedoSampler, albedoSamplerSampler, fragmentInputs.vAlbedoUV + uvOffset);
+    var albedoTexture: vec4f = TEXRD(albedoSampler, albedoSamplerSampler, fragmentInputs.vAlbedoUV + uvOffset);
 #endif
 
-#ifdef BASEWEIGHT
-    var baseWeightTexture: vec4f = textureSample(baseWeightSampler, baseWeightSamplerSampler, fragmentInputs.vBaseWeightUV + uvOffset);
+#ifdef BASE_WEIGHT
+    var baseWeightTexture: vec4f = TEXRD(baseWeightSampler, baseWeightSamplerSampler, fragmentInputs.vBaseWeightUV + uvOffset);
 #endif
 
 #ifdef OPACITY
-    var opacityMap: vec4f = textureSample(opacitySampler, opacitySamplerSampler, fragmentInputs.vOpacityUV + uvOffset);
+    var opacityMap: vec4f = TEXRD(opacitySampler, opacitySamplerSampler, fragmentInputs.vOpacityUV + uvOffset);
 #endif
 
 #ifdef DECAL
@@ -94,7 +97,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         , uniforms.vAlbedoInfos
     #endif
         , uniforms.baseWeight
-    #ifdef BASEWEIGHT
+    #ifdef BASE_WEIGHT
         , baseWeightTexture
         , uniforms.vBaseWeightInfos
     #endif
@@ -117,7 +120,10 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 
     #define CUSTOM_FRAGMENT_UPDATE_ALPHA
 
+    #define DEPTHPREPASS_SKIP_EARLY_RETURN
     #include<depthPrePass>
+
+#ifndef DEPTHPREPASS
 
     #define CUSTOM_FRAGMENT_BEFORE_LIGHTS
 
@@ -125,7 +131,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     var aoOut: ambientOcclusionOutParams;
 
 #ifdef AMBIENT
-    var ambientOcclusionColorMap: vec3f = textureSample(ambientSampler, ambientSamplerSampler, fragmentInputs.vAmbientUV + uvOffset).rgb;
+    var ambientOcclusionColorMap: vec3f = TEXRD(ambientSampler, ambientSamplerSampler, fragmentInputs.vAmbientUV + uvOffset).rgb;
 #endif
 
     aoOut = ambientOcclusionBlock(
@@ -147,7 +153,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     var reflectivityOut: reflectivityOutParams;
 
 #if defined(REFLECTIVITY)
-    var surfaceMetallicOrReflectivityColorMap: vec4f = textureSample(reflectivitySampler, reflectivitySamplerSampler, fragmentInputs.vReflectivityUV + uvOffset);
+    var surfaceMetallicOrReflectivityColorMap: vec4f = TEXRD(reflectivitySampler, reflectivitySamplerSampler, fragmentInputs.vReflectivityUV + uvOffset);
     var baseReflectivity: vec4f = surfaceMetallicOrReflectivityColorMap;
     #ifndef METALLICWORKFLOW
         #ifdef REFLECTIVITY_GAMMA
@@ -158,13 +164,17 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 #endif
 
 #if defined(MICROSURFACEMAP)
-    var microSurfaceTexel: vec4f = textureSample(microSurfaceSampler, microSurfaceSamplerSampler, fragmentInputs.vMicroSurfaceSamplerUV + uvOffset) * uniforms.vMicroSurfaceSamplerInfos.y;
+    var microSurfaceTexel: vec4f = TEXRD(microSurfaceSampler, microSurfaceSamplerSampler, fragmentInputs.vMicroSurfaceSamplerUV + uvOffset) * uniforms.vMicroSurfaceSamplerInfos.y;
+#endif
+
+#ifdef BASE_DIFFUSE_ROUGHNESS
+    var baseDiffuseRoughnessTexture: f32 = TEXRD(baseDiffuseRoughnessSampler, baseDiffuseRoughnessSamplerSampler, fragmentInputs.vBaseDiffuseRoughnessUV + uvOffset).x;
 #endif
 
 #ifdef METALLICWORKFLOW
     var metallicReflectanceFactors: vec4f = uniforms.vMetallicReflectanceFactors;
     #ifdef REFLECTANCE
-        var reflectanceFactorsMap: vec4f = textureSample(reflectanceSampler, reflectanceSamplerSampler, fragmentInputs.vReflectanceUV + uvOffset);
+        var reflectanceFactorsMap: vec4f = TEXRD(reflectanceSampler, reflectanceSamplerSampler, fragmentInputs.vReflectanceUV + uvOffset);
         #ifdef REFLECTANCE_GAMMA
             reflectanceFactorsMap = toLinearSpaceVec4(reflectanceFactorsMap);
         #endif
@@ -172,7 +182,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         metallicReflectanceFactors = vec4f(metallicReflectanceFactors.rgb * reflectanceFactorsMap.rgb, metallicReflectanceFactors.a);
     #endif
     #ifdef METALLIC_REFLECTANCE
-        var metallicReflectanceFactorsMap: vec4f = textureSample(metallicReflectanceSampler, metallicReflectanceSamplerSampler, fragmentInputs.vMetallicReflectanceUV + uvOffset);
+        var metallicReflectanceFactorsMap: vec4f = TEXRD(metallicReflectanceSampler, metallicReflectanceSamplerSampler, fragmentInputs.vMetallicReflectanceUV + uvOffset);
         #ifdef METALLIC_REFLECTANCE_GAMMA
             metallicReflectanceFactorsMap = toLinearSpaceVec4(metallicReflectanceFactorsMap);
         #endif
@@ -180,7 +190,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         #ifndef METALLIC_REFLECTANCE_USE_ALPHA_ONLY
             metallicReflectanceFactors = vec4f(metallicReflectanceFactors.rgb * metallicReflectanceFactorsMap.rgb, metallicReflectanceFactors.a);
         #endif
-        metallicReflectanceFactors *= metallicReflectanceFactorsMap.a;
+        metallicReflectanceFactors.a *= metallicReflectanceFactorsMap.a;
     #endif
 #endif
 
@@ -189,6 +199,11 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     #ifdef METALLICWORKFLOW
         , surfaceAlbedo
         , metallicReflectanceFactors
+    #endif
+        , uniforms.baseDiffuseRoughness
+    #ifdef BASE_DIFFUSE_ROUGHNESS
+        , baseDiffuseRoughnessTexture
+        , uniforms.vBaseDiffuseRoughnessInfos
     #endif
     #ifdef REFLECTIVITY
         , uniforms.vReflectivityInfos
@@ -208,6 +223,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 
     var microSurface: f32 = reflectivityOut.microSurface;
     var roughness: f32 = reflectivityOut.roughness;
+    var diffuseRoughness: f32 = reflectivityOut.diffuseRoughness;
 
     #ifdef METALLICWORKFLOW
         surfaceAlbedo = reflectivityOut.surfaceAlbedo;
@@ -240,7 +256,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         var anisotropicOut: anisotropicOutParams;
 
         #ifdef ANISOTROPIC_TEXTURE
-            var anisotropyMapData: vec3f = textureSample(anisotropySampler, anisotropySamplerSampler, fragmentInputs.vAnisotropyUV + uvOffset).rgb * uniforms.vAnisotropyInfos.y;
+            var anisotropyMapData: vec3f = TEXRD(anisotropySampler, anisotropySamplerSampler, fragmentInputs.vAnisotropyUV + uvOffset).rgb * uniforms.vAnisotropyInfos.y;
         #endif
 
         anisotropicOut = anisotropicBlock(
@@ -287,6 +303,9 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
             #ifdef USEIRRADIANCEMAP
                 , irradianceSampler
                 , irradianceSamplerSampler
+                #ifdef USE_IRRADIANCE_DOMINANT_DIRECTION
+                    , uniforms.vReflectionDominantDirection
+                #endif
             #endif
             #ifndef LODBASEDMICROSFURACE
                 , reflectionLowSampler
@@ -301,6 +320,9 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
                     , icdfSamplerSampler
                 #endif
             #endif
+                , viewDirectionW
+                , diffuseRoughness
+                , surfaceAlbedo
             );
         #else
             #define CUSTOM_REFLECTION
@@ -315,10 +337,10 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         var sheenOut: sheenOutParams;
 
         #ifdef SHEEN_TEXTURE
-            var sheenMapData: vec4f = textureSample(sheenSampler, sheenSamplerSampler, fragmentInputs.vSheenUV + uvOffset);
+            var sheenMapData: vec4f = TEXRD(sheenSampler, sheenSamplerSampler, fragmentInputs.vSheenUV + uvOffset);
         #endif
         #if defined(SHEEN_ROUGHNESS) && defined(SHEEN_TEXTURE_ROUGHNESS) && !defined(SHEEN_USE_ROUGHNESS_FROM_MAINTEXTURE)
-            var sheenMapRoughnessData: vec4f = textureSample(sheenRoughnessSampler, sheenRoughnessSamplerSampler, fragmentInputs.vSheenRoughnessUV + uvOffset) * uniforms.vSheenInfos.w;
+            var sheenMapRoughnessData: vec4f = TEXRD(sheenRoughnessSampler, sheenRoughnessSamplerSampler, fragmentInputs.vSheenRoughnessUV + uvOffset) * uniforms.vSheenInfos.w;
         #endif
 
         sheenOut = sheenBlock(
@@ -334,7 +356,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
             , sheenMapData
             , uniforms.vSheenInfos.y
         #endif
-            , reflectance
+            , reflectanceF0
         #ifdef SHEEN_LINKWITHALBEDO
             , baseColor
             , surfaceAlbedo
@@ -360,7 +382,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
                 , reflectionHighSamplerSampler
             #endif
             #ifdef REALTIME_FILTERING
-                , vReflectionFilteringInfo
+                , uniforms.vReflectionFilteringInfo
             #endif
             #if !defined(REFLECTIONMAP_SKYBOX) && defined(RADIANCEOCCLUSION)
                 , seo
@@ -379,7 +401,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // _____________ Shared Iridescence and Clear Coat data _________________
     #ifdef CLEARCOAT
         #ifdef CLEARCOAT_TEXTURE
-            var clearCoatMapData: vec2f = textureSample(clearCoatSampler, clearCoatSamplerSampler, fragmentInputs.vClearCoatUV + uvOffset).rg * uniforms.vClearCoatInfos.y;
+            var clearCoatMapData: vec2f = TEXRD(clearCoatSampler, clearCoatSamplerSampler, fragmentInputs.vClearCoatUV + uvOffset).rg * uniforms.vClearCoatInfos.y;
         #endif
     #endif
 
@@ -388,10 +410,10 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         var iridescenceOut: iridescenceOutParams;
 
         #ifdef IRIDESCENCE_TEXTURE
-            var iridescenceMapData: vec2f = textureSample(iridescenceSampler, iridescenceSamplerSampler, fragmentInputs.vIridescenceUV + uvOffset).rg * uniforms.vIridescenceInfos.y;
+            var iridescenceMapData: vec2f = TEXRD(iridescenceSampler, iridescenceSamplerSampler, fragmentInputs.vIridescenceUV + uvOffset).rg * uniforms.vIridescenceInfos.y;
         #endif
         #ifdef IRIDESCENCE_THICKNESS_TEXTURE
-            var iridescenceThicknessMapData: vec2f = textureSample(iridescenceThicknessSampler, iridescenceThicknessSamplerSampler, fragmentInputs.vIridescenceThicknessUV + uvOffset).rg * uniforms.vIridescenceInfos.w;
+            var iridescenceThicknessMapData: vec2f = TEXRD(iridescenceThicknessSampler, iridescenceThicknessSamplerSampler, fragmentInputs.vIridescenceThicknessUV + uvOffset).rg * uniforms.vIridescenceInfos.w;
         #endif
 
         iridescenceOut = iridescenceBlock(
@@ -422,15 +444,15 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 
     #ifdef CLEARCOAT
         #if defined(CLEARCOAT_TEXTURE_ROUGHNESS) && !defined(CLEARCOAT_USE_ROUGHNESS_FROM_MAINTEXTURE)
-            var clearCoatMapRoughnessData: vec4f = textureSample(clearCoatRoughnessSampler, clearCoatRoughnessSamplerSampler, fragmentInputs.vClearCoatRoughnessUV + uvOffset) * uniforms.vClearCoatInfos.w;
+            var clearCoatMapRoughnessData: vec4f = TEXRD(clearCoatRoughnessSampler, clearCoatRoughnessSamplerSampler, fragmentInputs.vClearCoatRoughnessUV + uvOffset) * uniforms.vClearCoatInfos.w;
         #endif
 
         #if defined(CLEARCOAT_TINT) && defined(CLEARCOAT_TINT_TEXTURE)
-            var clearCoatTintMapData: vec4f = textureSample(clearCoatTintSampler, clearCoatTintSamplerSampler, fragmentInputs.vClearCoatTintUV + uvOffset);
+            var clearCoatTintMapData: vec4f = TEXRD(clearCoatTintSampler, clearCoatTintSamplerSampler, fragmentInputs.vClearCoatTintUV + uvOffset);
         #endif
 
         #ifdef CLEARCOAT_BUMP
-            var clearCoatBumpMapData: vec4f = textureSample(clearCoatBumpSampler, clearCoatBumpSamplerSampler, fragmentInputs.vClearCoatBumpUV + uvOffset);
+            var clearCoatBumpMapData: vec4f = TEXRD(clearCoatBumpSampler, clearCoatBumpSamplerSampler, fragmentInputs.vClearCoatBumpUV + uvOffset);
         #endif
 
         clearcoatOut = clearcoatBlock(
@@ -502,19 +524,19 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 
     #ifdef SUBSURFACE
         #ifdef SS_THICKNESSANDMASK_TEXTURE
-            var thicknessMap: vec4f = textureSample(thicknessSampler, thicknessSamplerSampler, fragmentInputs.vThicknessUV + uvOffset);
+            var thicknessMap: vec4f = TEXRD(thicknessSampler, thicknessSamplerSampler, fragmentInputs.vThicknessUV + uvOffset);
         #endif
 
         #ifdef SS_REFRACTIONINTENSITY_TEXTURE
-            var refractionIntensityMap: vec4f = textureSample(refractionIntensitySampler, refractionIntensitySamplerSampler, fragmentInputs.vRefractionIntensityUV + uvOffset);
+            var refractionIntensityMap: vec4f = TEXRD(refractionIntensitySampler, refractionIntensitySamplerSampler, fragmentInputs.vRefractionIntensityUV + uvOffset);
         #endif
 
         #ifdef SS_TRANSLUCENCYINTENSITY_TEXTURE
-            var translucencyIntensityMap: vec4f = textureSample(translucencyIntensitySampler, translucencyIntensitySamplerSampler, fragmentInputs.vTranslucencyIntensityUV + uvOffset);
+            var translucencyIntensityMap: vec4f = TEXRD(translucencyIntensitySampler, translucencyIntensitySamplerSampler, fragmentInputs.vTranslucencyIntensityUV + uvOffset);
         #endif
 
         #ifdef SS_TRANSLUCENCYCOLOR_TEXTURE
-            var translucencyColorMap: vec4f = textureSample(translucencyColorSampler, translucencyColorSamplerSampler, fragmentInputs.vTranslucencyColorUV + uvOffset);
+            var translucencyColorMap: vec4f = TEXRD(translucencyColorSampler, translucencyColorSamplerSampler, fragmentInputs.vTranslucencyColorUV + uvOffset);
             #ifdef SS_TRANSLUCENCYCOLOR_TEXTURE_GAMMA
                 translucencyColorMap = toLinearSpaceVec4(translucencyColorMap);
             #endif
@@ -525,7 +547,11 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
             , uniforms.vThicknessParam
             , uniforms.vTintColor
             , normalW
-            , specularEnvironmentReflectance
+        #ifdef LEGACY_SPECULAR_ENERGY_CONSERVATION
+            , vec3f(max(colorSpecularEnvironmentReflectance.r, max(colorSpecularEnvironmentReflectance.g, colorSpecularEnvironmentReflectance.b)))
+        #else
+            , baseSpecularEnvironmentReflectance
+        #endif
         #ifdef SS_THICKNESSANDMASK_TEXTURE
             , thicknessMap
         #endif
@@ -545,7 +571,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
                     #if defined(REALTIME_FILTERING)
                         , reflectionSampler
                         , reflectionSamplerSampler
-                        , vReflectionFilteringInfo
+                        , uniforms.vReflectionFilteringInfo
                         #ifdef IBL_CDF_FILTERING
                             , icdfSampler
                             , icdfSamplerSampler
@@ -598,7 +624,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
                 , uniforms.vRefractionSize
             #endif
             #ifdef SS_DISPERSION
-                , dispersion
+                , uniforms.dispersion
             #endif
         #endif
         #ifdef SS_TRANSLUCENCY
@@ -617,7 +643,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
             #endif
         #endif
     #else
-        subSurfaceOut.specularEnvironmentReflectance = specularEnvironmentReflectance;
+        subSurfaceOut.specularEnvironmentReflectance = colorSpecularEnvironmentReflectance;
     #endif
 
     // _____________________________ Direct Lighting Info __________________________________
@@ -662,5 +688,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     #include<pbrDebug>
 
     #define CUSTOM_FRAGMENT_MAIN_END
+
+#endif
 
 }

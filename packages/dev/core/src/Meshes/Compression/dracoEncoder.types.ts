@@ -1,5 +1,4 @@
-import type { VertexDataTypedArray } from "core/Buffers/bufferUtils";
-import type { Nullable } from "core/types";
+import { type VertexDataTypedArray } from "core/Buffers/bufferUtils";
 
 /**
  * The available Draco attribute names.
@@ -72,18 +71,20 @@ export interface IDracoEncodedMeshData {
     /**
      * A map of Babylon vertex attributes to their Draco unique ids in the encoded data.
      */
-    attributeIDs: Record<string, number>;
+    attributeIds: Record<string, number>;
+}
+
+interface IEncodeSuccessMessage {
+    id: "encodeMeshSuccess";
+    encodedMeshData: IDracoEncodedMeshData;
+}
+
+interface IEncodeErrorMessage {
+    id: "encodeMeshError";
+    errorMessage: string;
 }
 
 /**
  * @internal
  */
-interface EncodeDoneMessage {
-    id: "encodeMeshDone";
-    encodedMeshData: Nullable<IDracoEncodedMeshData>;
-}
-
-/**
- * @internal
- */
-export type EncoderMessage = EncodeDoneMessage;
+export type EncoderMessage = IEncodeSuccessMessage | IEncodeErrorMessage;

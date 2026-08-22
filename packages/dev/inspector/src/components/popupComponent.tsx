@@ -2,7 +2,7 @@ import * as React from "react";
 import * as ReactDOM from "react-dom";
 import { Logger } from "core/Misc/logger";
 import { CreatePopup } from "shared-ui-components/popupHelper";
-import type { PropsWithChildren } from "react";
+import { type PropsWithChildren } from "react";
 
 export interface IPopupComponentProps {
     id: string;
@@ -50,7 +50,7 @@ export class PopupComponent extends React.Component<PropsWithChildren<IPopupComp
         this._container = CreatePopup(title, { onWindowCreateCallback: (w) => (this._window = w), width: size.width, height: size.height });
 
         if (this._container) {
-            this._host = this._container.ownerDocument!.createElement("div");
+            this._host = this._container.ownerDocument.createElement("div");
 
             this._host.id = "host";
             this._host.style.width = "auto";

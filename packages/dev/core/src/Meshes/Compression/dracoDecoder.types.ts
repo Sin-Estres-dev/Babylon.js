@@ -1,6 +1,7 @@
 /**
  * Decoded Draco mesh data.
  */
+// eslint-disable-next-line @typescript-eslint/naming-convention
 export interface MeshData {
     /**
      * The indices of the mesh. Point clouds will not have indices.
@@ -9,7 +10,7 @@ export interface MeshData {
     /**
      * The attributes of the mesh.
      */
-    attributes: Array<AttributeData>;
+    attributes: Array<IAttributeData>;
     /**
      * The total number of vertices in the mesh.
      */
@@ -19,39 +20,50 @@ export interface MeshData {
 /**
  * @internal
  */
-export interface AttributeData {
+export interface IAttributeData {
+    /** @internal */
     kind: string;
+    /** @internal */
     data: ArrayBufferView;
+    /** @internal */
     size: number;
+    /** @internal */
     byteOffset: number;
+    /** @internal */
     byteStride: number;
+    /** @internal */
     normalized: boolean;
 }
 
 /**
  * @internal
  */
-export interface DecodeMeshDoneMessage {
+export interface IDecodeMeshDoneMessage {
+    /** @internal */
     id: "decodeMeshDone";
+    /** @internal */
     totalVertices: number;
 }
 
 /**
  * @internal
  */
-export interface IndicesMessage {
+export interface IIndicesMessage {
+    /** @internal */
     id: "indices";
+    /** @internal */
     data: Uint16Array | Uint32Array;
 }
 
 /**
  * @internal
  */
-export interface AttributeMessage extends AttributeData {
+export interface IAttributeMessage extends IAttributeData {
+    /** @internal */
     id: "attribute";
 }
 
 /**
  * @internal
  */
-export type DecoderMessage = DecodeMeshDoneMessage | IndicesMessage | AttributeMessage;
+export type DecoderMessage = IDecodeMeshDoneMessage | IIndicesMessage | IAttributeMessage;

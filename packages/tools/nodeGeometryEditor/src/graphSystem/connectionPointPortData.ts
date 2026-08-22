@@ -1,17 +1,16 @@
 import { NodeGeometryBlockConnectionPointTypes } from "core/Meshes";
-import type { NodeGeometryBlock } from "core/Meshes/Node/nodeGeometryBlock";
+import { type NodeGeometryBlock } from "core/Meshes/Node/nodeGeometryBlock";
 import {
     NodeGeometryConnectionPointDirection,
     type NodeGeometryConnectionPoint,
     NodeGeometryConnectionPointCompatibilityStates,
 } from "core/Meshes/Node/nodeGeometryBlockConnectionPoint";
-import type { Nullable } from "core/types";
-import type { GlobalState } from "node-geometry-editor/globalState";
-import type { GraphCanvasComponent } from "shared-ui-components/nodeGraphSystem/graphCanvas";
-import type { GraphNode } from "shared-ui-components/nodeGraphSystem/graphNode";
-import type { INodeContainer } from "shared-ui-components/nodeGraphSystem/interfaces/nodeContainer";
-import type { IPortData } from "shared-ui-components/nodeGraphSystem/interfaces/portData";
-import { PortDataDirection, PortDirectValueTypes } from "shared-ui-components/nodeGraphSystem/interfaces/portData";
+import { type Nullable } from "core/types";
+import { type GlobalState } from "node-geometry-editor/globalState";
+import { type GraphCanvasComponent } from "shared-ui-components/nodeGraphSystem/graphCanvas";
+import { type GraphNode } from "shared-ui-components/nodeGraphSystem/graphNode";
+import { type INodeContainer } from "shared-ui-components/nodeGraphSystem/interfaces/nodeContainer";
+import { type IPortData, PortDataDirection, PortDirectValueTypes } from "shared-ui-components/nodeGraphSystem/interfaces/portData";
 import { GetConnectionErrorMessage } from "shared-ui-components/nodeGraphSystem/tools";
 import { TypeLedger } from "shared-ui-components/nodeGraphSystem/typeLedger";
 
@@ -55,24 +54,28 @@ export class ConnectionPointPortData implements IPortData {
         return this.data.isConnected;
     }
 
+    public get isInactive() {
+        return false;
+    }
+
     public get connectedPort() {
         if (!this.isConnected) {
             return null;
         }
         if (!this._connectedPort && this.data.connectedPoint) {
-            const otherBlock = this.data.connectedPoint!.ownerBlock;
+            const otherBlock = this.data.connectedPoint.ownerBlock;
             let otherNode = this._nodeContainer.nodes.find((n) => n.content.data === otherBlock);
 
             if (!otherNode) {
                 otherNode = this._nodeContainer.appendNode(TypeLedger.NodeDataBuilder(otherBlock, this._nodeContainer));
 
                 const globalState = (this._nodeContainer as GraphCanvasComponent).stateManager.data as GlobalState;
-                if (globalState.nodeGeometry!.attachedBlocks.indexOf(otherBlock) === -1) {
-                    globalState.nodeGeometry!.attachedBlocks.push(otherBlock);
+                if (globalState.nodeGeometry.attachedBlocks.indexOf(otherBlock) === -1) {
+                    globalState.nodeGeometry.attachedBlocks.push(otherBlock);
                 }
             }
 
-            this._connectedPort = otherNode.getPortDataForPortDataContent(this.data.connectedPoint!);
+            this._connectedPort = otherNode.getPortDataForPortDataContent(this.data.connectedPoint);
         }
 
         return this._connectedPort;

@@ -1,36 +1,37 @@
-import type { Scene } from "./scene";
-import { Mesh } from "./Meshes/mesh";
-import { TransformNode } from "./Meshes/transformNode";
-import type { Skeleton } from "./Bones/skeleton";
-import type { AnimationGroup } from "./Animations/animationGroup";
+import { type Scene } from "./scene";
+import { Mesh } from "./Meshes/mesh.pure";
+import { TransformNode } from "./Meshes/transformNode.pure";
+import { type Skeleton } from "./Bones/skeleton";
+import { type AnimationGroup } from "./Animations/animationGroup";
 import { type Animatable } from "./Animations/animatable.core";
-import { AbstractMesh } from "./Meshes/abstractMesh";
-import type { MultiMaterial } from "./Materials/multiMaterial";
-import type { Material } from "./Materials/material";
+import { AbstractMesh } from "./Meshes/abstractMesh.pure";
+import { type MultiMaterial } from "./Materials/multiMaterial";
+import { type Material } from "./Materials/material";
 import { Logger } from "./Misc/logger";
 import { EngineStore } from "./Engines/engineStore";
-import type { Nullable } from "./types";
-import type { Node } from "./node";
-import type { Observer } from "./Misc/observable";
-import type { AbstractEngine } from "./Engines/abstractEngine";
-import { InstancedMesh } from "./Meshes/instancedMesh";
+import { type Nullable } from "./types";
+import { type Node } from "./node";
+import { type Observer } from "./Misc/observable";
+import { type AbstractEngine } from "./Engines/abstractEngine";
+import { InstancedMesh } from "./Meshes/instancedMesh.pure";
 import { Light } from "./Lights/light";
-import { Camera } from "./Cameras/camera";
-import { Tools } from "./Misc/tools";
-import type { IParticleSystem } from "./Particles/IParticleSystem";
-import type { IAssetContainer } from "./IAssetContainer";
-import type { Animation } from "./Animations/animation";
-import type { MorphTargetManager } from "./Morph/morphTargetManager";
-import type { Geometry } from "./Meshes/geometry";
-import type { AbstractActionManager } from "./Actions/abstractActionManager";
-import type { BaseTexture } from "./Materials/Textures/baseTexture";
-import type { PostProcess } from "./PostProcesses/postProcess";
-import type { Sound } from "./Audio/sound";
-import type { Layer } from "./Layers/layer";
-import type { EffectLayer } from "./Layers/effectLayer";
-import type { ReflectionProbe } from "./Probes/reflectionProbe";
-import type { LensFlareSystem } from "./LensFlares/lensFlareSystem";
-import type { ProceduralTexture } from "./Materials/Textures/Procedurals/proceduralTexture";
+import { Camera } from "./Cameras/camera.pure";
+import { Tools } from "./Misc/tools.pure";
+import { type IParticleSystem } from "./Particles/IParticleSystem";
+import { type IAssetContainer } from "./IAssetContainer";
+import { type Animation } from "./Animations/animation";
+import { type MorphTargetManager } from "./Morph/morphTargetManager";
+import { type Geometry } from "./Meshes/geometry";
+import { type AbstractActionManager } from "./Actions/abstractActionManager";
+import { type BaseTexture } from "./Materials/Textures/baseTexture";
+import { type PostProcess } from "./PostProcesses/postProcess";
+import { type Sound } from "./Audio/sound";
+import { type Layer } from "./Layers/layer";
+import { type EffectLayer } from "./Layers/effectLayer";
+import { type ReflectionProbe } from "./Probes/reflectionProbe";
+import { type LensFlareSystem } from "./LensFlares/lensFlareSystem";
+import { type ProceduralTexture } from "./Materials/Textures/Procedurals/proceduralTexture";
+import { type SpriteManager } from "./Sprites/spriteManager";
 import { Tags } from "./Misc/tags";
 
 /**
@@ -178,6 +179,11 @@ export class AbstractAssetContainer implements IAssetContainer {
     public proceduralTextures: ProceduralTexture[];
 
     /**
+     * The list of sprite managers added to the scene
+     */
+    public spriteManagers: SpriteManager[] = [];
+
+    /**
      * @returns all meshes, lights, cameras, transformNodes and bones
      */
     public getNodes(): Array<Node> {
@@ -287,6 +293,10 @@ export class AssetContainer extends AbstractAssetContainer {
 
             for (const texture of this.textures) {
                 texture._rebuild();
+            }
+
+            for (const spriteManager of this.spriteManagers) {
+                spriteManager.rebuild();
             }
         });
     }
@@ -494,7 +504,7 @@ export class AssetContainer extends AbstractAssetContainer {
             }
 
             if (clone instanceof Mesh) {
-                const clonedMesh = clone as Mesh;
+                const clonedMesh = clone;
 
                 if (clonedMesh.morphTargetManager) {
                     const oldMorphTargetManager = (source as Mesh).morphTargetManager!;
@@ -729,101 +739,132 @@ export class AssetContainer extends AbstractAssetContainer {
         const addedNodes: Node[] = [];
         for (const o of this.cameras) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.addCamera(o);
             addedNodes.push(o);
         }
         for (const o of this.lights) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.addLight(o);
             addedNodes.push(o);
         }
         for (const o of this.meshes) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.addMesh(o);
             addedNodes.push(o);
         }
         for (const o of this.skeletons) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.addSkeleton(o);
         }
         for (const o of this.animations) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.addAnimation(o);
         }
         for (const o of this.animationGroups) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.addAnimationGroup(o);
         }
         for (const o of this.multiMaterials) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.addMultiMaterial(o);
         }
         for (const o of this.materials) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.addMaterial(o);
         }
         for (const o of this.morphTargetManagers) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.addMorphTargetManager(o);
         }
         for (const o of this.geometries) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.addGeometry(o);
         }
         for (const o of this.transformNodes) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.addTransformNode(o);
             addedNodes.push(o);
         }
         for (const o of this.actionManagers) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.addActionManager(o);
         }
         for (const o of this.textures) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.addTexture(o);
         }
         for (const o of this.reflectionProbes) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.addReflectionProbe(o);
         }
 
-        for (const addedNode of addedNodes) {
-            // If node was added to the scene, but parent is not in the scene, break the relationship
-            if (addedNode.parent && this.scene.getNodes().indexOf(addedNode.parent) === -1) {
-                // Use setParent to keep transform if possible
-                if ((addedNode as TransformNode).setParent) {
-                    (addedNode as TransformNode).setParent(null);
-                } else {
-                    addedNode.parent = null;
+        for (const o of this.spriteManagers) {
+            if (predicate && !predicate(o)) {
+                continue;
+            }
+            if (!this.scene.spriteManagers) {
+                this.scene.spriteManagers = [];
+            }
+            this.scene.spriteManagers.push(o);
+        }
+
+        // No more nodes added to scene after this line, so it's safe to make a "snapshot" of nodes
+        if (addedNodes.length) {
+            // build the nodeSet only if needed
+            const nodeSet = new Set<Node>(this.scene.meshes);
+            // benchmark shows Set constructor and Set.add have similar performance,
+            // but using Set.add here avoids another allocate in scene.getNodes().
+            for (const light of this.scene.lights) {
+                nodeSet.add(light);
+            }
+            for (const camera of this.scene.cameras) {
+                nodeSet.add(camera);
+            }
+            for (const transformNode of this.scene.transformNodes) {
+                nodeSet.add(transformNode);
+            }
+            for (const skeleton of this.skeletons) {
+                for (const bone of skeleton.bones) {
+                    nodeSet.add(bone);
+                }
+            }
+            for (const addedNode of addedNodes) {
+                // If node was added to the scene, but parent is not in the scene, break the relationship
+                if (addedNode.parent && !nodeSet.has(addedNode.parent)) {
+                    // Use setParent to keep transform if possible
+                    if ((addedNode as TransformNode).setParent) {
+                        (addedNode as TransformNode).setParent(null);
+                    } else {
+                        addedNode.parent = null;
+                    }
                 }
             }
         }
@@ -857,87 +898,98 @@ export class AssetContainer extends AbstractAssetContainer {
     public removeFromScene(predicate: Nullable<(entity: any) => boolean> = null) {
         for (const o of this.cameras) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.removeCamera(o);
         }
         for (const o of this.lights) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.removeLight(o);
         }
         for (const o of this.meshes) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.removeMesh(o, true);
         }
         for (const o of this.skeletons) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.removeSkeleton(o);
         }
         for (const o of this.animations) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.removeAnimation(o);
         }
         for (const o of this.animationGroups) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.removeAnimationGroup(o);
         }
         for (const o of this.multiMaterials) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.removeMultiMaterial(o);
         }
         for (const o of this.materials) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.removeMaterial(o);
         }
         for (const o of this.morphTargetManagers) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.removeMorphTargetManager(o);
         }
         for (const o of this.geometries) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.removeGeometry(o);
         }
         for (const o of this.transformNodes) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.removeTransformNode(o);
         }
         for (const o of this.actionManagers) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.removeActionManager(o);
         }
         for (const o of this.textures) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.removeTexture(o);
         }
         for (const o of this.reflectionProbes) {
             if (predicate && !predicate(o)) {
-                return;
+                continue;
             }
             this.scene.removeReflectionProbe(o);
+        }
+        for (const o of this.spriteManagers) {
+            if (predicate && !predicate(o)) {
+                continue;
+            }
+            if (this.scene.spriteManagers) {
+                const index = this.scene.spriteManagers.indexOf(o);
+                if (index !== -1) {
+                    this.scene.spriteManagers.splice(index, 1);
+                }
+            }
         }
     }
 
@@ -945,83 +997,89 @@ export class AssetContainer extends AbstractAssetContainer {
      * Disposes all the assets in the container
      */
     public dispose() {
-        const cameras = this.cameras;
+        const cameras = this.cameras.slice(0);
         for (const camera of cameras) {
             camera.dispose();
         }
         this.cameras.length = 0;
 
-        const lights = this.lights;
+        const lights = this.lights.slice(0);
         for (const light of lights) {
             light.dispose();
         }
         this.lights.length = 0;
 
-        const meshes = this.meshes;
+        const meshes = this.meshes.slice(0);
         for (const mesh of meshes) {
             mesh.dispose();
         }
         this.meshes.length = 0;
 
-        const skeletons = this.skeletons;
+        const skeletons = this.skeletons.slice(0);
         for (const skeleton of skeletons) {
             skeleton.dispose();
         }
         this.skeletons.length = 0;
 
-        const animationGroups = this.animationGroups;
+        const animationGroups = this.animationGroups.slice(0);
         for (const animationGroup of animationGroups) {
             animationGroup.dispose();
         }
         this.animationGroups.length = 0;
 
-        const multiMaterials = this.multiMaterials;
+        const multiMaterials = this.multiMaterials.slice(0);
         for (const multiMaterial of multiMaterials) {
             multiMaterial.dispose();
         }
         this.multiMaterials.length = 0;
 
-        const materials = this.materials;
+        const materials = this.materials.slice(0);
         for (const material of materials) {
             material.dispose();
         }
         this.materials.length = 0;
 
-        const geometries = this.geometries;
+        const geometries = this.geometries.slice(0);
         for (const geometry of geometries) {
             geometry.dispose();
         }
         this.geometries.length = 0;
 
-        const transformNodes = this.transformNodes;
+        const transformNodes = this.transformNodes.slice(0);
         for (const transformNode of transformNodes) {
             transformNode.dispose();
         }
         this.transformNodes.length = 0;
 
-        const actionManagers = this.actionManagers;
+        const actionManagers = this.actionManagers.slice(0);
         for (const actionManager of actionManagers) {
             actionManager.dispose();
         }
         this.actionManagers.length = 0;
 
-        const textures = this.textures;
+        const textures = this.textures.slice(0);
         for (const texture of textures) {
             texture.dispose();
         }
         this.textures.length = 0;
 
-        const reflectionProbes = this.reflectionProbes;
+        const reflectionProbes = this.reflectionProbes.slice(0);
         for (const reflectionProbe of reflectionProbes) {
             reflectionProbe.dispose();
         }
         this.reflectionProbes.length = 0;
 
-        const morphTargetManagers = this.morphTargetManagers;
+        const morphTargetManagers = this.morphTargetManagers.slice(0);
         for (const morphTargetManager of morphTargetManagers) {
             morphTargetManager.dispose();
         }
         this.morphTargetManagers.length = 0;
+
+        const spriteManagers = this.spriteManagers.slice(0);
+        for (const spriteManager of spriteManagers) {
+            spriteManager.dispose();
+        }
+        this.spriteManagers.length = 0;
 
         if (this.environmentTexture) {
             this.environmentTexture.dispose();
@@ -1119,7 +1177,7 @@ export class AssetContainer extends AbstractAssetContainer {
         const _targetConverter = targetConverter
             ? targetConverter
             : (target: any) => {
-                  let node = null;
+                  let node: any;
 
                   const targetProperty = target.animations.length ? target.animations[0].targetProperty : "";
                   /*
@@ -1155,7 +1213,7 @@ export class AssetContainer extends AbstractAssetContainer {
                 // Remove old animations with same target property as a new one
                 for (const animationInAC of nodeInAC.animations) {
                     // Doing treatment on an array for safety measure
-                    const animationsWithSameProperty = nodeInScene.animations.filter((animationInScene) => {
+                    const animationsWithSameProperty = nodeInScene.animations.filter((animationInScene: Animation) => {
                         return animationInScene.targetProperty === animationInAC.targetProperty;
                     });
                     for (const animationWithSameProperty of animationsWithSameProperty) {
@@ -1244,7 +1302,7 @@ export class AssetContainer extends AbstractAssetContainer {
 
     /**
      * @since 6.26.0
-     * Given a root asset, this method will traverse its hierarchy and add it, its children and any materials/skeletons/animation groups to the container.
+     * Given a root asset, this method will traverse its hierarchy and add it, its children and any materials/skeletons to the container.
      * @param root root node
      */
     public addAllAssetsToContainer(root: Node) {
@@ -1264,6 +1322,8 @@ export class AssetContainer extends AbstractAssetContainer {
                 if (nodeToVisit.geometry && this.geometries.indexOf(nodeToVisit.geometry) === -1) {
                     this.geometries.push(nodeToVisit.geometry);
                 }
+                this.meshes.push(nodeToVisit);
+            } else if (nodeToVisit instanceof InstancedMesh) {
                 this.meshes.push(nodeToVisit);
             } else if (nodeToVisit instanceof TransformNode) {
                 this.transformNodes.push(nodeToVisit);

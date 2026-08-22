@@ -1,12 +1,12 @@
 import { KhronosTextureContainer } from "../../../Misc/khronosTextureContainer";
 import { KhronosTextureContainer2 } from "../../../Misc/khronosTextureContainer2";
-import type { Nullable } from "../../../types";
-import type { InternalTexture } from "../../../Materials/Textures/internalTexture";
-import type { IInternalTextureLoader } from "./internalTextureLoader";
+import { type Nullable } from "../../../types";
+import { type InternalTexture } from "../../../Materials/Textures/internalTexture";
+import { type IInternalTextureLoader } from "./internalTextureLoader";
 import { Logger } from "../../../Misc/logger";
 import { Constants } from "../../../Engines/constants";
 
-function mapSRGBToLinear(format: number): Nullable<number> {
+function MapSRGBToLinear(format: number): Nullable<number> {
     switch (format) {
         case Constants.TEXTUREFORMAT_COMPRESSED_SRGB_S3TC_DXT1_EXT:
             return Constants.TEXTUREFORMAT_COMPRESSED_RGB_S3TC_DXT1;
@@ -22,6 +22,32 @@ function mapSRGBToLinear(format: number): Nullable<number> {
             return Constants.TEXTUREFORMAT_COMPRESSED_RGB8_PUNCHTHROUGH_ALPHA1_ETC2;
         case Constants.TEXTUREFORMAT_COMPRESSED_SRGB8_ALPHA8_ASTC_4x4_KHR:
             return Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_4x4;
+        case Constants.TEXTUREFORMAT_COMPRESSED_SRGB8_ALPHA8_ASTC_5x4_KHR:
+            return Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_5x4;
+        case Constants.TEXTUREFORMAT_COMPRESSED_SRGB8_ALPHA8_ASTC_5x5_KHR:
+            return Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_5x5;
+        case Constants.TEXTUREFORMAT_COMPRESSED_SRGB8_ALPHA8_ASTC_6x5_KHR:
+            return Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_6x5;
+        case Constants.TEXTUREFORMAT_COMPRESSED_SRGB8_ALPHA8_ASTC_6x6_KHR:
+            return Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_6x6;
+        case Constants.TEXTUREFORMAT_COMPRESSED_SRGB8_ALPHA8_ASTC_8x5_KHR:
+            return Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_8x5;
+        case Constants.TEXTUREFORMAT_COMPRESSED_SRGB8_ALPHA8_ASTC_8x6_KHR:
+            return Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_8x6;
+        case Constants.TEXTUREFORMAT_COMPRESSED_SRGB8_ALPHA8_ASTC_8x8_KHR:
+            return Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_8x8;
+        case Constants.TEXTUREFORMAT_COMPRESSED_SRGB8_ALPHA8_ASTC_10x5_KHR:
+            return Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_10x5;
+        case Constants.TEXTUREFORMAT_COMPRESSED_SRGB8_ALPHA8_ASTC_10x6_KHR:
+            return Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_10x6;
+        case Constants.TEXTUREFORMAT_COMPRESSED_SRGB8_ALPHA8_ASTC_10x8_KHR:
+            return Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_10x8;
+        case Constants.TEXTUREFORMAT_COMPRESSED_SRGB8_ALPHA8_ASTC_10x10_KHR:
+            return Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_10x10;
+        case Constants.TEXTUREFORMAT_COMPRESSED_SRGB8_ALPHA8_ASTC_12x10_KHR:
+            return Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_12x10;
+        case Constants.TEXTUREFORMAT_COMPRESSED_SRGB8_ALPHA8_ASTC_12x12_KHR:
+            return Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_12x12;
         case Constants.TEXTUREFORMAT_COMPRESSED_SRGB_ALPHA_BPTC_UNORM:
             return Constants.TEXTUREFORMAT_COMPRESSED_RGBA_BPTC_UNORM;
     }
@@ -56,6 +82,15 @@ export class _KTXTextureLoader implements IInternalTextureLoader {
         texture._invertVScale = !texture.invertY;
         const engine = texture.getEngine();
         const ktx = new KhronosTextureContainer(data, 6);
+
+        const mappedFormat = MapSRGBToLinear(ktx.glInternalFormat);
+        if (mappedFormat !== null) {
+            texture.format = mappedFormat;
+            texture._useSRGBBuffer = engine._getUseSRGBBuffer(true, !texture.generateMipMaps);
+            texture._gammaSpace = true;
+        } else {
+            texture.format = ktx.glInternalFormat;
+        }
 
         const loadMipmap = ktx.numberOfMipmapLevels > 1 && texture.generateMipMaps;
 
@@ -94,10 +129,10 @@ export class _KTXTextureLoader implements IInternalTextureLoader {
             texture._invertVScale = !texture.invertY;
             const ktx = new KhronosTextureContainer(data, 1);
 
-            const mappedFormat = mapSRGBToLinear(ktx.glInternalFormat);
-            if (mappedFormat) {
+            const mappedFormat = MapSRGBToLinear(ktx.glInternalFormat);
+            if (mappedFormat !== null) {
                 texture.format = mappedFormat;
-                texture._useSRGBBuffer = texture.getEngine()._getUseSRGBBuffer(true, texture.generateMipMaps);
+                texture._useSRGBBuffer = texture.getEngine()._getUseSRGBBuffer(true, !texture.generateMipMaps);
                 texture._gammaSpace = true;
             } else {
                 texture.format = ktx.glInternalFormat;
@@ -115,6 +150,7 @@ export class _KTXTextureLoader implements IInternalTextureLoader {
             );
         } else if (KhronosTextureContainer2.IsValid(data)) {
             const ktx2 = new KhronosTextureContainer2(texture.getEngine());
+            // eslint-disable-next-line github/no-then
             ktx2._uploadAsync(data, texture, options).then(
                 () => {
                     callback(texture.width, texture.height, texture.generateMipMaps, true, () => {}, false);

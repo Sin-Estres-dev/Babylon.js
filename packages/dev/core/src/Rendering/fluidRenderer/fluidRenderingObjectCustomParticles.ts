@@ -1,8 +1,8 @@
-import { VertexBuffer } from "core/Buffers/buffer";
+import { VertexBuffer } from "core/Buffers/buffer.pure";
 import { Constants } from "core/Engines/constants";
-import { EffectWrapper } from "core/Materials/effectRenderer";
-import type { Scene } from "core/scene";
-import type { FloatArray, Nullable } from "core/types";
+import { EffectWrapper } from "core/Materials/effectRenderer.pure";
+import { type Scene } from "core/scene";
+import { type FloatArray, type Nullable } from "core/types";
 
 import { FluidRenderingObject } from "./fluidRenderingObject";
 import { ShaderLanguage } from "core/Materials/shaderLanguage";
@@ -152,7 +152,7 @@ export class FluidRenderingObjectCustomParticles extends FluidRenderingObject {
     }
 
     /**
-     * Releases the ressources used by the class
+     * Releases the resources used by the class
      */
     public override dispose(): void {
         super.dispose();

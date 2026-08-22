@@ -1,7 +1,7 @@
 import { faLink } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import type { BaseTexture } from "core/Materials/Textures/baseTexture";
-import type { Scene } from "core/scene";
+import { type BaseTexture } from "core/Materials/Textures/baseTexture";
+import { type Scene } from "core/scene";
 import * as React from "react";
 
 interface ITextureButtonLineProps {
@@ -17,8 +17,8 @@ interface ITextureButtonLineState {
 }
 
 export class TextureButtonLine extends React.Component<ITextureButtonLineProps, ITextureButtonLineState> {
-    private static _IDGenerator = 0;
-    private _id = TextureButtonLine._IDGenerator++;
+    private static _IdGenerator = 0;
+    private _id = TextureButtonLine._IdGenerator++;
     private _uploadInputRef: React.RefObject<HTMLInputElement>;
 
     constructor(props: ITextureButtonLineProps) {

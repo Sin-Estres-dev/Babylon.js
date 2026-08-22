@@ -1,10 +1,10 @@
-import type { Nullable } from "../types";
-import type { AbstractEngine } from "../Engines/abstractEngine";
-import type { WebXRRenderTarget } from "./webXRTypes";
-import type { WebXRSessionManager } from "./webXRSessionManager";
+import { type Nullable } from "../types";
+import { type AbstractEngine } from "../Engines/abstractEngine";
+import { type WebXRRenderTarget } from "./webXRTypes";
+import { type WebXRSessionManager } from "./webXRSessionManager";
 import { Observable } from "../Misc/observable";
-import { Tools } from "../Misc/tools";
-import type { WebXRLayerWrapper } from "./webXRLayerWrapper";
+import { Tools } from "../Misc/tools.pure";
+import { type WebXRLayerWrapper } from "./webXRLayerWrapper";
 import { WebXRWebGLLayerWrapper } from "./webXRWebGLLayer";
 
 /**
@@ -105,7 +105,7 @@ export class WebXRManagedOutputCanvas implements WebXRRenderTarget {
             this._removeCanvas();
         });
 
-        this._makeCanvasCompatibleAsync();
+        this._makeCanvasCompatible();
     }
 
     /**
@@ -117,11 +117,12 @@ export class WebXRManagedOutputCanvas implements WebXRRenderTarget {
         this.onXRLayerInitObservable.clear();
     }
 
-    private _makeCanvasCompatibleAsync() {
+    private _makeCanvasCompatible() {
         this._canvasCompatiblePromise = new Promise<void>((resolve, reject) => {
             // stay safe - make sure the context has the function
             try {
                 if (this.canvasContext && (this.canvasContext as any).makeXRCompatible) {
+                    // eslint-disable-next-line github/no-then
                     this.canvasContext.makeXRCompatible().then(
                         () => {
                             resolve();
@@ -137,6 +138,7 @@ export class WebXRManagedOutputCanvas implements WebXRRenderTarget {
                 }
             } catch (e) {
                 // if this fails - the exception will be caught and the promise will be rejected
+                // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
                 reject(e);
             }
         });
@@ -149,21 +151,33 @@ export class WebXRManagedOutputCanvas implements WebXRRenderTarget {
      */
     public async initializeXRLayerAsync(xrSession: XRSession): Promise<XRWebGLLayer> {
         const createLayer = () => {
-            this.xrLayer = new XRWebGLLayer(xrSession, this.canvasContext, this._options.canvasOptions);
+            this.xrLayer = this._createXRLayer(xrSession);
             this._xrLayerWrapper = new WebXRWebGLLayerWrapper(this.xrLayer);
             this.onXRLayerInitObservable.notifyObservers(this.xrLayer);
             return this.xrLayer;
         };
 
-        return this._canvasCompatiblePromise
+        return await this._canvasCompatiblePromise
+            // eslint-disable-next-line github/no-then
             .then(
                 // catch any error and continue. When using the emulator is throws this error for no apparent reason.
                 () => {},
                 () => {}
             )
+            // eslint-disable-next-line github/no-then
             .then(() => {
                 return createLayer();
             });
+    }
+
+    /**
+     * Creates the XR layer that will be used as the session's baseLayer.
+     * This is the WebGL-specific seam: a non-WebGL backend can override it to build a different layer type.
+     * @param xrSession the xr session the layer is created for
+     * @returns the created XR layer
+     */
+    protected _createXRLayer(xrSession: XRSession): XRWebGLLayer {
+        return new XRWebGLLayer(xrSession, this.canvasContext, this._options.canvasOptions);
     }
 
     private _addCanvas() {
@@ -222,10 +236,21 @@ export class WebXRManagedOutputCanvas implements WebXRRenderTarget {
                 height: canvas.offsetHeight,
             };
             this._canvas = canvas;
-            this.canvasContext = <any>this._canvas.getContext("webgl2");
-            if (!this.canvasContext) {
-                this.canvasContext = <any>this._canvas.getContext("webgl");
-            }
+            this.canvasContext = this._createXRCompatibleRenderingContext(canvas);
         }
+    }
+
+    /**
+     * Creates the rendering context used for the XR layer.
+     * This is the WebGL-specific seam: a non-WebGL backend can override it to obtain a different context.
+     * @param canvas the canvas to obtain the context from
+     * @returns the rendering context to use for the XR layer
+     */
+    protected _createXRCompatibleRenderingContext(canvas: HTMLCanvasElement): WebGL2RenderingContext {
+        let context = <any>canvas.getContext("webgl2");
+        if (!context) {
+            context = <any>canvas.getContext("webgl");
+        }
+        return context;
     }
 }

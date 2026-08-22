@@ -1,16 +1,13 @@
-import type { Nullable } from "../../../types";
-import type { AbstractAudioNode } from "../../abstractAudio/abstractAudioNode";
+import { type Nullable } from "../../../types";
+import { type AbstractAudioNode } from "../../abstractAudio/abstractAudioNode";
 import { _AbstractAudioSubGraph } from "../../abstractAudio/subNodes/abstractAudioSubGraph";
-import type { _AbstractAudioSubNode } from "../../abstractAudio/subNodes/abstractAudioSubNode";
+import { type _AbstractAudioSubNode } from "../../abstractAudio/subNodes/abstractAudioSubNode";
 import { _GetAudioAnalyzerSubNode } from "../../abstractAudio/subNodes/audioAnalyzerSubNode";
 import { AudioSubNode } from "../../abstractAudio/subNodes/audioSubNode";
-import type { IVolumeAudioOptions } from "../../abstractAudio/subNodes/volumeAudioSubNode";
-import { _GetVolumeAudioSubNode } from "../../abstractAudio/subNodes/volumeAudioSubNode";
-import type { IAudioAnalyzerOptions } from "../../abstractAudio/subProperties/abstractAudioAnalyzer";
-import { _HasAudioAnalyzerOptions } from "../../abstractAudio/subProperties/abstractAudioAnalyzer";
-import type { IWebAudioInNode, IWebAudioSuperNode } from "../webAudioNode";
-import type { _VolumeWebAudioSubNode } from "./volumeWebAudioSubNode";
-import { _CreateVolumeAudioSubNodeAsync } from "./volumeWebAudioSubNode";
+import { type IVolumeAudioOptions, _GetVolumeAudioSubNode } from "../../abstractAudio/subNodes/volumeAudioSubNode";
+import { type IAudioAnalyzerOptions, _HasAudioAnalyzerOptions } from "../../abstractAudio/subProperties/abstractAudioAnalyzer";
+import { type IWebAudioInNode, type IWebAudioSuperNode } from "../webAudioNode";
+import { type _VolumeWebAudioSubNode, _CreateVolumeAudioSubNodeAsync } from "./volumeWebAudioSubNode";
 import { _CreateAudioAnalyzerSubNodeAsync } from "./webAudioAnalyzerSubNode";
 
 /**
@@ -31,16 +28,16 @@ export abstract class _WebAudioBaseSubGraph extends _AbstractAudioSubGraph {
     }
 
     /** @internal */
-    public async init(options: Partial<IWebAudioBaseSubGraphOptions>): Promise<void> {
+    public async initAsync(options: Partial<IWebAudioBaseSubGraphOptions>): Promise<void> {
         const hasAnalyzerOptions = _HasAudioAnalyzerOptions(options);
 
         if (hasAnalyzerOptions) {
-            await this.createAndAddSubNode(AudioSubNode.ANALYZER);
+            await this.createAndAddSubNodeAsync(AudioSubNode.ANALYZER);
         }
 
-        await this.createAndAddSubNode(AudioSubNode.VOLUME);
+        await this.createAndAddSubNodeAsync(AudioSubNode.VOLUME);
 
-        await this._createSubNodePromisesResolved();
+        await this._createSubNodePromisesResolvedAsync();
 
         if (hasAnalyzerOptions) {
             const analyzerNode = _GetAudioAnalyzerSubNode(this);
@@ -89,6 +86,8 @@ export abstract class _WebAudioBaseSubGraph extends _AbstractAudioSubGraph {
         return this._outputNode;
     }
 
+    // Function is async, but throws synchronously. Avoiding breaking changes.
+    // eslint-disable-next-line @typescript-eslint/promise-function-async
     protected _createSubNode(name: string): Promise<_AbstractAudioSubNode> {
         switch (name) {
             case AudioSubNode.ANALYZER:

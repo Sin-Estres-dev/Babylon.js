@@ -1,20 +1,22 @@
-import type { GlobalState } from "../../globalState";
-import type { Nullable } from "core/types";
-import type { Observer } from "core/Misc/observable";
-import type { IShadowLight } from "core/Lights/shadowLight";
+/* eslint-disable github/no-then */
+/* eslint-disable @typescript-eslint/no-floating-promises */
+import { type GlobalState } from "../../globalState";
+import { type Nullable } from "core/types";
+import { type Observer } from "core/Misc/observable";
+import { type IShadowLight } from "core/Lights/shadowLight";
 import { Engine } from "core/Engines/engine";
 import { Scene } from "core/scene";
-import { Vector3 } from "core/Maths/math.vector";
+import { Matrix, Vector3 } from "core/Maths/math.vector";
 import { HemisphericLight } from "core/Lights/hemisphericLight";
 import { DirectionalLight } from "core/Lights/directionalLight";
 import { ArcRotateCamera } from "core/Cameras/arcRotateCamera";
 import { SceneLoader } from "core/Loading/sceneLoader";
 import { TransformNode } from "core/Meshes/transformNode";
-import type { FramingBehavior } from "core/Behaviors/Cameras/framingBehavior";
+import { type FramingBehavior } from "core/Behaviors/Cameras/framingBehavior";
 import { NodeRenderGraph } from "core/FrameGraph/Node/nodeRenderGraph";
-import type { NodeRenderGraphBlock } from "core/FrameGraph/Node/nodeRenderGraphBlock";
+import { type NodeRenderGraphBlock } from "core/FrameGraph/Node/nodeRenderGraphBlock";
 import { LogEntry } from "../log/logComponent";
-import type { NodeRenderGraphGUIBlock } from "gui/2D/FrameGraph/renderGraphGUIBlock";
+import { type NodeRenderGraphGUIBlock } from "gui/2D/FrameGraph/renderGraphGUIBlock";
 import { Button } from "gui/2D/controls/button";
 import { Control } from "gui/2D/controls/control";
 import { PreviewType } from "./previewType";
@@ -23,16 +25,18 @@ import { FilesInput } from "core/Misc/filesInput";
 import { Color3 } from "core/Maths/math.color";
 import { WebGPUEngine } from "core/Engines/webgpuEngine";
 import { NodeRenderGraphBlockConnectionPointTypes } from "core/FrameGraph/Node/Types/nodeRenderGraphTypes";
-import type { NodeRenderGraphHighlightLayerBlock } from "core/FrameGraph/Node/Blocks/Layers/highlightLayerBlock";
+import { type NodeRenderGraphHighlightLayerBlock } from "core/FrameGraph/Node/Blocks/Layers/highlightLayerBlock";
 import { BoundingBox } from "core/Culling/boundingBox";
-import type { NodeRenderGraphExecuteBlock } from "core/FrameGraph/Node/Blocks/executeBlock";
-import type { Mesh } from "core/Meshes";
-import type { NodeRenderGraphUtilityLayerRendererBlock } from "core/FrameGraph/Node/Blocks/Rendering/utilityLayerRendererBlock";
+import { type NodeRenderGraphExecuteBlock } from "core/FrameGraph/Node/Blocks/executeBlock";
+import { type Mesh } from "core/Meshes";
+import { type NodeRenderGraphUtilityLayerRendererBlock } from "core/FrameGraph/Node/Blocks/Rendering/utilityLayerRendererBlock";
 import { GizmoManager } from "core/Gizmos/gizmoManager";
 import { Texture } from "core/Materials/Textures/texture";
+import { type NodeRenderGraphSelectionOutlineLayerBlock } from "core/FrameGraph/Node/Blocks/Layers/selectionOutlineLayerBlock";
+import { HDRCubeTexture } from "core/Materials/Textures/hdrCubeTexture";
 
-const debugTextures = false;
-const logErrorTrace = true;
+const DebugTextures = false;
+const LogErrorTrace = true;
 
 export class PreviewManager {
     private _nodeRenderGraph: NodeRenderGraph;
@@ -49,7 +53,7 @@ export class PreviewManager {
     private _globalState: GlobalState;
     private _currentType: number;
     private _lightParent: TransformNode;
-    private _hdrTexture: CubeTexture;
+    private _hdrTexture: CubeTexture | HDRCubeTexture;
     private _dummyExternalTexture: Texture;
 
     public constructor(targetCanvas: HTMLCanvasElement, globalState: GlobalState) {
@@ -84,6 +88,7 @@ export class PreviewManager {
             this._createNodeRenderGraph();
         });
 
+        // eslint-disable-next-line @typescript-eslint/no-floating-promises
         this._initAsync(targetCanvas);
     }
 
@@ -94,7 +99,7 @@ export class PreviewManager {
                 enableAllFeatures: true,
                 setMaximumLimits: true,
             });
-            await (this._engine as WebGPUEngine).initAsync();
+            await this._engine.initAsync();
         } else {
             this._engine = new Engine(targetCanvas, true, { forceSRGBBufferSupportState: true });
             this._engine.getCaps().parallelShaderCompile = undefined;
@@ -122,16 +127,44 @@ export class PreviewManager {
         this._refreshPreviewMesh();
     }
 
-    private _initSceneAsync(scene: Scene): Promise<void> {
+    private async _initSceneAsync(scene: Scene): Promise<void> {
         (window as any).scenePreview = scene;
+
+        const oldScene = this._scene;
+        if (oldScene) {
+            // We must wait for a while before disposing the old scene because the HDR texture could be in loading state (and maybe other resources too?).
+            // Disposing the scene will dispose the HDR texture too, which will generate an error when the texture is loaded and it tries to set some rendering parameters (sampler info, ...).
+            setTimeout(() => {
+                // Remove textures shared with the new scene before disposing
+                const envTex = this._scene.environmentTexture;
+                if (envTex?.irradianceTexture) {
+                    const idx = oldScene.textures.indexOf(envTex.irradianceTexture);
+                    if (idx !== -1) {
+                        oldScene.textures.splice(idx, 1);
+                    }
+                }
+                oldScene.dispose();
+            }, 10000);
+        }
 
         this._scene = scene;
 
-        this._dummyExternalTexture?.dispose();
+        this._scene.enableIblCdfGenerator();
+
+        const dummyTexture = this._dummyExternalTexture;
+
+        // The texture could be used by the command buffer that will be processed at the end of the frame, so we can't dispose it immediately
+        // We must call setTimeout(0) two times to make sure we dispose the texture at the right time (the first setTimeout(0) executes just after _initSceneAsync has been processed because it is async, which is too soon)
+        setTimeout(() => {
+            setTimeout(() => {
+                dummyTexture?.dispose();
+            }, 0);
+        }, 0);
+
         this._dummyExternalTexture = new Texture("https://assets.babylonjs.com/textures/Checker_albedo.png", this._scene, true);
         this._dummyExternalTexture.name = "Dummy external texture for preview NRGE";
 
-        return new Promise((resolve) => {
+        return await new Promise((resolve) => {
             this._dummyExternalTexture.onLoadObservable.add(() => {
                 this._prepareBackgroundHDR();
 
@@ -194,10 +227,6 @@ export class PreviewManager {
             light.dispose();
         }
 
-        // Create a dummy light, which will be used for a ShadowLight input in case no directional light is selected in the UI
-        const dummyLight = new DirectionalLight("dummy", new Vector3(0, 1, 0), this._scene);
-        dummyLight.intensity = 0.0;
-
         // Create new lights based on settings
         if (this._globalState.hemisphericLight) {
             new HemisphericLight("Hemispheric light", new Vector3(0, 1, 0), this._scene);
@@ -220,6 +249,8 @@ export class PreviewManager {
             dir0.shadowMinZ = 0;
             dir0.shadowMaxZ = diag;
             dir0.position = findLightPosition(dir0.direction);
+            // Forces the calculation of the orthoXXX properties of dir0
+            dir0.setShadowProjectionMatrix(new Matrix(), dir0.getViewMatrix()!, this._scene.meshes);
         }
 
         if (this._globalState.directionalLight1) {
@@ -231,6 +262,8 @@ export class PreviewManager {
             dir1.shadowMinZ = 0;
             dir1.shadowMaxZ = diag;
             dir1.position = findLightPosition(dir1.direction);
+            // Forces the calculation of the orthoXXX properties of dir1
+            dir1.setShadowProjectionMatrix(new Matrix(), dir1.getViewMatrix()!, this._scene.meshes);
         }
 
         for (const m of this._scene.meshes) {
@@ -251,10 +284,11 @@ export class PreviewManager {
         this._nodeRenderGraph = NodeRenderGraph.Parse(serialized, this._scene, {
             rebuildGraphOnEngineResize: true,
             autoFillExternalInputs: false,
-            debugTextures,
+            debugTextures: DebugTextures,
         });
 
-        this._buildGraph();
+        // eslint-disable-next-line @typescript-eslint/no-floating-promises
+        this._buildGraphAsync();
 
         (window as any).nrgPreview = this._nodeRenderGraph;
     }
@@ -269,7 +303,7 @@ export class PreviewManager {
         return null;
     }
 
-    private async _buildGraph() {
+    private async _buildGraphAsync() {
         if (!this._scene) {
             // The initialization is not done yet
             return;
@@ -292,7 +326,12 @@ export class PreviewManager {
         this._scene.cameras.length = 0;
         this._scene.cameraToUseForPointers = null;
 
-        const dummyLight = this._scene.getLightByName("dummy") as IShadowLight;
+        let dummyLight = this._scene.getLightByName("dummy") as IShadowLight;
+        if (!dummyLight) {
+            // Create a dummy light, which will be used for a ShadowLight input in case no directional light is selected in the UI
+            dummyLight = new DirectionalLight("dummy", new Vector3(0, 1, 0), this._scene);
+            dummyLight.intensity = 0.0;
+        }
 
         const directionalLights: DirectionalLight[] = [];
         for (const light of this._scene.lights) {
@@ -360,12 +399,42 @@ export class PreviewManager {
                     }
                     break;
                 }
+                case "NodeRenderGraphSelectionOutlineLayerBlock": {
+                    const layer = (block as NodeRenderGraphSelectionOutlineLayerBlock).task.layer;
+                    const mesh = this._getMesh();
+                    if (mesh) {
+                        layer.addSelection(mesh);
+                    }
+                    break;
+                }
                 case "NodeRenderGraphUtilityLayerRendererBlock": {
                     const layer = (block as NodeRenderGraphUtilityLayerRendererBlock).task.layer;
                     const gizmoManager = new GizmoManager(this._scene, undefined, layer, layer);
                     gizmoManager.positionGizmoEnabled = true;
                     gizmoManager.rotationGizmoEnabled = true;
                     gizmoManager.attachableMeshes = this._scene.meshes.filter((m) => m.getTotalVertices() > 0);
+                    break;
+                }
+                case "NodeRenderGraphIblShadowsRendererBlock": {
+                    if (!(this._scene.environmentTexture instanceof HDRCubeTexture)) {
+                        // IBL shadows require a HDR environment texture, so we set a default one if the current environment texture is not a HDR texture.
+                        this._scene.environmentTexture = new HDRCubeTexture(
+                            "https://assets.babylonjs.com/environments/umhlanga_sunrise_1k.hdr",
+                            this._scene,
+                            256,
+                            false,
+                            false,
+                            false,
+                            true,
+                            () => {},
+                            (message) => {
+                                this._globalState.onLogRequiredObservable.notifyObservers(new LogEntry("From preview manager: " + message, true));
+                            },
+                            true,
+                            true,
+                            true
+                        );
+                    }
                     break;
                 }
             }
@@ -417,11 +486,10 @@ export class PreviewManager {
         }
 
         try {
-            this._nodeRenderGraph.build();
-            await this._nodeRenderGraph.whenReadyAsync(16, 5000);
             this._scene.frameGraph = this._nodeRenderGraph.frameGraph;
+            await this._nodeRenderGraph.buildAsync();
         } catch (err) {
-            if (logErrorTrace) {
+            if (LogErrorTrace) {
                 (console as any).log(err);
             }
             this._globalState.onLogRequiredObservable.notifyObservers(new LogEntry("From preview manager: " + err, true));
@@ -457,7 +525,7 @@ export class PreviewManager {
     private _prepareBackgroundHDR() {
         this._hdrTexture = null as any;
 
-        let newHDRTexture: Nullable<CubeTexture> = null;
+        let newHDRTexture: Nullable<CubeTexture | HDRCubeTexture> = null;
 
         switch (this._globalState.envType) {
             case PreviewType.Room:
@@ -557,6 +625,7 @@ export class PreviewManager {
         this._globalState.onResetRequiredObservable.remove(this._onResetRequiredObserver);
         this._globalState.onLightUpdated.remove(this._onLightUpdatedObserver);
 
+        this._scene.frameGraph = null;
         this._nodeRenderGraph?.dispose();
 
         this._scene.dispose();

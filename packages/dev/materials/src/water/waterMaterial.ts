@@ -1,35 +1,34 @@
 /* eslint-disable @typescript-eslint/naming-convention */
-import type { Nullable } from "core/types";
+import { type Nullable } from "core/types";
 import { serializeAsVector2, serializeAsTexture, serialize, expandToProperty, serializeAsColor3 } from "core/Misc/decorators";
 import { SerializationHelper } from "core/Misc/decorators.serialization";
-import { Matrix, Vector2, Vector3 } from "core/Maths/math.vector";
+import { Matrix, TmpVectors, Vector2, Vector3 } from "core/Maths/math.vector";
 import { Color3 } from "core/Maths/math.color";
 import { Plane } from "core/Maths/math.plane";
-import type { IAnimatable } from "core/Animations/animatable.interface";
+import { type IAnimatable } from "core/Animations/animatable.interface";
 import { Constants } from "core/Engines/constants";
 import { SmartArray } from "core/Misc/smartArray";
-import type { Observer } from "core/Misc/observable";
-import type { BaseTexture } from "core/Materials/Textures/baseTexture";
+import { type Observer } from "core/Misc/observable";
+import { type BaseTexture } from "core/Materials/Textures/baseTexture";
 import { RenderTargetTexture } from "core/Materials/Textures/renderTargetTexture";
-import type { IEffectCreationOptions } from "core/Materials/effect";
+import { type IEffectCreationOptions } from "core/Materials/effect";
 import { MaterialDefines } from "core/Materials/materialDefines";
-import type { IImageProcessingConfigurationDefines } from "core/Materials/imageProcessingConfiguration.defines";
+import { type IImageProcessingConfigurationDefines } from "core/Materials/imageProcessingConfiguration.defines";
 import { ImageProcessingConfiguration } from "core/Materials/imageProcessingConfiguration";
 import { PushMaterial } from "core/Materials/pushMaterial";
 import { MaterialFlags } from "core/Materials/materialFlags";
 import { VertexBuffer } from "core/Buffers/buffer";
-import type { AbstractMesh } from "core/Meshes/abstractMesh";
-import type { SubMesh } from "core/Meshes/subMesh";
-import type { Mesh } from "core/Meshes/mesh";
-import type { Camera } from "core/Cameras/camera";
+import { type AbstractMesh } from "core/Meshes/abstractMesh";
+import { type SubMesh } from "core/Meshes/subMesh";
+import { type Mesh } from "core/Meshes/mesh";
+import { type Camera } from "core/Cameras/camera";
 import { Scene } from "core/scene";
 import { RegisterClass } from "core/Misc/typeStore";
+import { ShaderLanguage } from "core/Materials/shaderLanguage";
 
-import "./water.fragment";
-import "./water.vertex";
 import { EffectFallbacks } from "core/Materials/effectFallbacks";
 import { CreateGround } from "core/Meshes/Builders/groundBuilder";
-import { addClipPlaneUniforms, bindClipPlane } from "core/Materials/clipPlaneMaterialHelper";
+import { AddClipPlaneUniforms, BindClipPlane } from "core/Materials/clipPlaneMaterialHelper";
 import {
     BindBonesParameters,
     BindFogParameters,
@@ -46,6 +45,8 @@ import {
 } from "core/Materials/materialHelper.functions";
 
 import "core/Rendering/boundingBoxRenderer";
+import { OffsetClipPlaneToRef, OffsetViewToRef } from "core/Materials/floatingOriginMatrixOverrides";
+import { MultiplyMatricesToRef } from "core/Maths/ThinMaths/thinMath.matrix.functions";
 
 class WaterMaterialDefines extends MaterialDefines implements IImageProcessingConfigurationDefines {
     public BUMP = false;
@@ -106,7 +107,7 @@ export class WaterMaterial extends PushMaterial {
     @serializeAsTexture("bumpTexture")
     private _bumpTexture: BaseTexture;
     @expandToProperty("_markAllSubMeshesAsTexturesDirty")
-    public bumpTexture: BaseTexture;
+    public accessor bumpTexture: BaseTexture;
 
     @serializeAsColor3()
     public diffuseColor = new Color3(1, 1, 1);
@@ -120,12 +121,12 @@ export class WaterMaterial extends PushMaterial {
     @serialize("disableLighting")
     private _disableLighting = false;
     @expandToProperty("_markAllSubMeshesAsLightsDirty")
-    public disableLighting: boolean;
+    public accessor disableLighting: boolean;
 
     @serialize("maxSimultaneousLights")
     private _maxSimultaneousLights = 4;
     @expandToProperty("_markAllSubMeshesAsLightsDirty")
-    public maxSimultaneousLights: number;
+    public accessor maxSimultaneousLights: number;
 
     /**
      * Defines the wind force.
@@ -153,7 +154,7 @@ export class WaterMaterial extends PushMaterial {
     @serialize("bumpSuperimpose")
     private _bumpSuperimpose = false;
     @expandToProperty("_markAllSubMeshesAsMiscDirty")
-    public bumpSuperimpose: boolean;
+    public accessor bumpSuperimpose: boolean;
 
     /**
      * Defines wether or not color refraction and reflection differently with .waterColor2 and .colorBlendFactor2. Non-linear (physically correct) fresnel.
@@ -161,7 +162,7 @@ export class WaterMaterial extends PushMaterial {
     @serialize("fresnelSeparate")
     private _fresnelSeparate = false;
     @expandToProperty("_markAllSubMeshesAsMiscDirty")
-    public fresnelSeparate: boolean;
+    public accessor fresnelSeparate: boolean;
 
     /**
      * Defines wether or not bump Wwves modify the reflection.
@@ -169,7 +170,7 @@ export class WaterMaterial extends PushMaterial {
     @serialize("bumpAffectsReflection")
     private _bumpAffectsReflection = false;
     @expandToProperty("_markAllSubMeshesAsMiscDirty")
-    public bumpAffectsReflection: boolean;
+    public accessor bumpAffectsReflection: boolean;
 
     /**
      * Defines the water color blended with the refraction (near).
@@ -223,7 +224,7 @@ export class WaterMaterial extends PushMaterial {
     @serialize("useWorldCoordinatesForWaveDeformation")
     private _useWorldCoordinatesForWaveDeformation = false;
     @expandToProperty("_markAllSubMeshesAsMiscDirty")
-    public useWorldCoordinatesForWaveDeformation: boolean;
+    public accessor useWorldCoordinatesForWaveDeformation: boolean;
 
     protected _renderTargets = new SmartArray<RenderTargetTexture>(16);
 
@@ -236,7 +237,10 @@ export class WaterMaterial extends PushMaterial {
     private _reflectionRTT: Nullable<RenderTargetTexture>;
 
     private _reflectionTransform: Matrix = Matrix.Zero();
+    private _offsetMirror: Matrix = Matrix.Zero();
+    private _tempPlane: Plane = new Plane(0, 0, 0, 0);
     private _lastTime: number = 0;
+    private _shadersLoaded = false;
     private _lastDeltaTime: number = 0;
 
     private _waitingRenderList: Nullable<string[]>;
@@ -256,13 +260,15 @@ export class WaterMaterial extends PushMaterial {
      * @param name
      * @param scene
      * @param renderTargetSize
+     * @param forceGLSL Use the GLSL code generation for the shader (even on WebGPU). Default is false
      */
     constructor(
         name: string,
         scene?: Scene,
-        public renderTargetSize: Vector2 = new Vector2(512, 512)
+        public renderTargetSize: Vector2 = new Vector2(512, 512),
+        forceGLSL = false
     ) {
-        super(name, scene);
+        super(name, scene, undefined, forceGLSL);
 
         this._createRenderTargets(this.getScene(), renderTargetSize);
 
@@ -394,7 +400,19 @@ export class WaterMaterial extends PushMaterial {
 
         PrepareDefinesForFrameBoundValues(scene, engine, this, defines, useInstances ? true : false);
 
-        PrepareDefinesForMisc(mesh, scene, this._useLogarithmicDepth, this.pointsCloud, this.fogEnabled, this.needAlphaTestingForMesh(mesh), defines);
+        PrepareDefinesForMisc(
+            mesh,
+            scene,
+            this._useLogarithmicDepth,
+            this.pointsCloud,
+            this.fogEnabled,
+            this.needAlphaTestingForMesh(mesh),
+            defines,
+            undefined,
+            undefined,
+            undefined,
+            this._isVertexOutputInvariant
+        );
 
         if (defines._areMiscDirty) {
             defines.FRESNELSEPARATE = this._fresnelSeparate;
@@ -523,7 +541,7 @@ export class WaterMaterial extends PushMaterial {
                 ImageProcessingConfiguration.PrepareSamplers(samplers, defines);
             }
 
-            addClipPlaneUniforms(uniforms);
+            AddClipPlaneUniforms(uniforms);
 
             PrepareUniformsAndSamplersList(<IEffectCreationOptions>{
                 uniformsNames: uniforms,
@@ -531,6 +549,7 @@ export class WaterMaterial extends PushMaterial {
                 samplers: samplers,
                 defines: defines,
                 maxSimultaneousLights: this.maxSimultaneousLights,
+                shaderLanguage: this._shaderLanguage,
             });
             subMesh.setEffect(
                 scene.getEngine().createEffect(
@@ -545,6 +564,18 @@ export class WaterMaterial extends PushMaterial {
                         onCompiled: this.onCompiled,
                         onError: this.onError,
                         indexParameters: { maxSimultaneousLights: this._maxSimultaneousLights },
+                        shaderLanguage: this._shaderLanguage,
+                        extraInitializationsAsync: this._shadersLoaded
+                            ? undefined
+                            : async () => {
+                                  if (this.shaderLanguage === ShaderLanguage.WGSL) {
+                                      await Promise.all([import("./wgsl/water.vertex"), import("./wgsl/water.fragment")]);
+                                  } else {
+                                      await Promise.all([import("./water.vertex"), import("./water.fragment")]);
+                                  }
+
+                                  this._shadersLoaded = true;
+                              },
                     },
                     engine
                 ),
@@ -593,7 +624,7 @@ export class WaterMaterial extends PushMaterial {
                 this._activeEffect.setMatrix("normalMatrix", this.bumpTexture.getTextureMatrix());
             }
             // Clip plane
-            bindClipPlane(effect, this, scene);
+            BindClipPlane(effect, this, scene);
 
             // Point size
             if (this.pointsCloud) {
@@ -635,7 +666,16 @@ export class WaterMaterial extends PushMaterial {
             this._activeEffect.setTexture("reflectionSampler", this._reflectionRTT);
         }
 
-        const wrvp = this._reflectionTransform.multiply(scene.getProjectionMatrix());
+        const wrvp = TmpVectors.Matrix[3].copyFrom(this._reflectionTransform);
+
+        // Handle floating origin for reflection
+        if (scene.floatingOriginMode) {
+            // Recalculate reflection transform using offset mirror matrix
+            const offsetView = OffsetViewToRef(scene.floatingOriginOffset, scene.getViewMatrix(), TmpVectors.Matrix[1]);
+            MultiplyMatricesToRef(this._offsetMirror, offsetView, wrvp);
+        }
+
+        wrvp.multiplyToRef(scene.getProjectionMatrix(), wrvp);
 
         // Add delta time. Prevent adding delta time if it hasn't changed.
         const deltaTime = scene.getEngine().getDeltaTime();
@@ -732,14 +772,23 @@ export class WaterMaterial extends PushMaterial {
                 scene.clipPlane = Plane.FromPositionAndNormal(new Vector3(0, positiony - 0.05, 0), new Vector3(0, -1, 0));
 
                 Matrix.ReflectionToRef(scene.clipPlane, mirrorMatrix);
+
+                this._offsetMirror.copyFrom(mirrorMatrix);
+                if (scene.floatingOriginMode) {
+                    OffsetClipPlaneToRef(scene.floatingOriginOffset, scene.clipPlane, this._tempPlane);
+                    Matrix.ReflectionToRef(this._tempPlane, this._offsetMirror);
+                }
             }
 
             // Transform
             savedViewMatrix = scene.getViewMatrix();
 
             mirrorMatrix.multiplyToRef(savedViewMatrix, this._reflectionTransform);
+
             scene.setTransformMatrix(this._reflectionTransform, scene.getProjectionMatrix());
-            scene._mirroredCameraPosition = Vector3.TransformCoordinates((<Camera>scene.activeCamera).position, mirrorMatrix);
+            const cameraPos = Vector3.TransformCoordinates((<Camera>scene.activeCamera).position, mirrorMatrix);
+            scene._mirroredCameraPosition = cameraPos;
+            scene._forcedViewPosition = cameraPos; // More performant to set 2 properties here than to check both mirroredCameraPos and forcedViewPos within eye binding (which happens on critical rendering path)
         };
 
         this._reflectionRTT.onAfterRender = () => {
@@ -753,6 +802,7 @@ export class WaterMaterial extends PushMaterial {
             // Transform
             scene.setTransformMatrix(savedViewMatrix, scene.getProjectionMatrix());
             scene._mirroredCameraPosition = null;
+            scene._forcedViewPosition = null;
         };
     }
 
@@ -803,7 +853,6 @@ export class WaterMaterial extends PushMaterial {
         if (index != -1) {
             this.getScene().customRenderTargets.splice(index, 1);
         }
-        index = -1;
         index = this.getScene().customRenderTargets.indexOf(<RenderTargetTexture>this._reflectionRTT);
         if (index != -1) {
             this.getScene().customRenderTargets.splice(index, 1);

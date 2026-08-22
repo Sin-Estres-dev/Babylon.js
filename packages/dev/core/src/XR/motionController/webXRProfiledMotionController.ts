@@ -1,14 +1,13 @@
-import type { AbstractMesh } from "../../Meshes/abstractMesh";
-import type { IMotionControllerProfile, IMotionControllerMeshMap } from "./webXRAbstractMotionController";
-import { WebXRAbstractMotionController } from "./webXRAbstractMotionController";
-import type { Scene } from "../../scene";
+import { type AbstractMesh } from "../../Meshes/abstractMesh";
+import { type IMotionControllerProfile, type IMotionControllerMeshMap, WebXRAbstractMotionController } from "./webXRAbstractMotionController";
+import { type Scene } from "../../scene";
 import { SceneLoader } from "../../Loading/sceneLoader";
-import { Mesh } from "../../Meshes/mesh";
+import { Mesh } from "../../Meshes/mesh.pure";
 import { Axis, Space } from "../../Maths/math.axis";
-import { Color3 } from "../../Maths/math.color";
+import { Color3 } from "../../Maths/math.color.pure";
 import { WebXRControllerComponent } from "./webXRControllerComponent";
-import { CreateSphere } from "../../Meshes/Builders/sphereBuilder";
-import { StandardMaterial } from "../../Materials/standardMaterial";
+import { CreateSphere } from "../../Meshes/Builders/sphereBuilder.pure";
+import { StandardMaterial } from "../../Materials/standardMaterial.pure";
 import { Logger } from "../../Misc/logger";
 
 /**
@@ -152,7 +151,7 @@ export class WebXRProfiledMotionController extends WebXRAbstractMotionController
         for (const id of ids) {
             const component = this.getComponent(id);
             if (!component.hasChanges) {
-                return;
+                continue;
             }
             const meshes = this._buttonMeshMapping[id];
             const componentInLayout = this.layout.components[id];

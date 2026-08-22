@@ -1,16 +1,16 @@
 import { Logger } from "../Misc/logger";
-import type { Nullable } from "../types";
+import { type Nullable } from "../types";
 import { Observable } from "../Misc/observable";
-import type { IComputePipelineContext } from "./IComputePipelineContext";
+import { type IComputePipelineContext } from "./IComputePipelineContext";
 import { GetDOMTextContent, IsWindowObjectExist } from "../Misc/domManagement";
 import { Finalize, Initialize, PreProcess } from "../Engines/Processors/shaderProcessor";
-import type { ProcessingOptions } from "../Engines/Processors/shaderProcessingOptions";
+import { type _IProcessingOptions } from "../Engines/Processors/shaderProcessingOptions";
 import { ShaderStore } from "../Engines/shaderStore";
 import { ShaderLanguage } from "../Materials/shaderLanguage";
 
-import type { AbstractEngine } from "../Engines/abstractEngine";
-import type { ComputeCompilationMessages } from "../Engines/Extensions/engine.computeShader";
-import { _retryWithInterval } from "core/Misc/timingTools";
+import { type AbstractEngine } from "../Engines/abstractEngine";
+import { type ComputeCompilationMessages } from "../Engines/Extensions/engine.computeShader";
+import { _RetryWithInterval } from "core/Misc/timingTools";
 
 /**
  * Defines the route to the shader code. The priority is as follows:
@@ -19,6 +19,7 @@ import { _retryWithInterval } from "core/Misc/timingTools";
  *  * object: `{ compute: "custom" }`, used with `Effect.ShadersStore["customVertexShader"]` and `Effect.ShadersStore["customFragmentShader"]`
  *  * string: `"./COMMON_NAME"`, used with external files COMMON_NAME.vertex.fx and COMMON_NAME.fragment.fx in index.html folder.
  */
+// eslint-disable-next-line @typescript-eslint/naming-convention
 export type IComputeShaderPath = {
     /**
      * Directly pass the shader code
@@ -59,6 +60,10 @@ export interface IComputeEffectCreationOptions {
      * If provided, will be called with the shader code so that this code can be updated before it is compiled by the GPU
      */
     processFinalCode?: Nullable<(code: string) => string>;
+    /**
+     * If true, the engine should create an explicit pipeline layout for the compute effect instead of using an automatic layout.
+     */
+    useExplicitComputePipelineLayout?: boolean;
 }
 
 /**
@@ -121,6 +126,8 @@ export class ComputeEffect {
     public _pipelineContext: Nullable<IComputePipelineContext> = null;
     /** @internal */
     public _computeSourceCode: string = "";
+    /** @internal */
+    public _useExplicitComputePipelineLayout = false;
     private _rawComputeSourceCode: string = "";
     private _entryPoint: string;
     private _shaderLanguage = ShaderLanguage.WGSL;
@@ -146,6 +153,7 @@ export class ComputeEffect {
         this.onError = options.onError;
         this.onCompiled = options.onCompiled;
         this._entryPoint = options.entryPoint ?? "main";
+        this._useExplicitComputePipelineLayout = !!options.useExplicitComputePipelineLayout;
 
         this._shaderStore = ShaderStore.GetShadersStore(this._shaderLanguage);
         this._shaderRepository = ShaderStore.GetShadersRepository(this._shaderLanguage);
@@ -157,15 +165,15 @@ export class ComputeEffect {
 
         if (typeof baseName === "string") {
             computeSource = baseName;
-        } else if (baseName.computeSource) {
+        } else if (typeof baseName.computeSource === "string") {
             computeSource = "source:" + baseName.computeSource;
-        } else if (baseName.computeElement) {
+        } else if (typeof baseName.computeElement === "string") {
             computeSource = hostDocument?.getElementById(baseName.computeElement) || baseName.computeElement;
         } else {
             computeSource = baseName.compute || baseName;
         }
 
-        const processorOptions: ProcessingOptions = {
+        const processorOptions: _IProcessingOptions = {
             defines: this.defines.split("\n"),
             indexParameters: undefined,
             isFragment: false,
@@ -301,7 +309,7 @@ export class ComputeEffect {
     }
 
     private _checkIsReady(previousPipelineContext: Nullable<IComputePipelineContext>) {
-        _retryWithInterval(
+        _RetryWithInterval(
             () => this._isReadyInternal(),
             () => {
                 // no-op, all work is done in _isReadyInternal
@@ -421,7 +429,11 @@ export class ComputeEffect {
                 this._checkIsReady(previousPipelineContext);
             }
         } catch (e) {
-            this._processCompilationErrors(e, previousPipelineContext);
+            let err = "" + e;
+            if (e instanceof Error && e.stack) {
+                err = e.stack;
+            }
+            this._processCompilationErrors(err, previousPipelineContext);
         }
     }
 

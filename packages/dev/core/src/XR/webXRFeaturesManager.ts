@@ -1,7 +1,30 @@
-import type { WebXRSessionManager } from "./webXRSessionManager";
-import type { IDisposable } from "../scene";
-import { Tools } from "../Misc/tools";
-import type { Observable } from "core/Misc/observable";
+import { type Observable } from "core/Misc/observable";
+import { Tools } from "../Misc/tools.pure";
+import { type IDisposable } from "../scene";
+import { type IWebXRAnchorSystemOptions, type WebXRAnchorSystem } from "./features/WebXRAnchorSystem";
+import { type IWebXRBackgroundRemoverOptions, type WebXRBackgroundRemover } from "./features/WebXRBackgroundRemover";
+import { type IWebXRBodyTrackingOptions, type WebXRBodyTracking } from "./features/WebXRBodyTracking";
+import { type IWebXRControllerMovementOptions, type WebXRControllerMovement } from "./features/WebXRControllerMovement";
+import { type IWebXRControllerPhysicsOptions, type WebXRControllerPhysics } from "./features/WebXRControllerPhysics";
+import { type IWebXRControllerPointerSelectionOptions, type WebXRControllerPointerSelection } from "./features/WebXRControllerPointerSelection";
+import { type IWebXRTeleportationOptions, type WebXRMotionControllerTeleportation } from "./features/WebXRControllerTeleportation";
+import { type IWebXRDepthSensingOptions, type WebXRDepthSensing } from "./features/WebXRDepthSensing";
+import { type IWebXRDomOverlayOptions, type WebXRDomOverlay } from "./features/WebXRDOMOverlay";
+import { type WebXREyeTracking } from "./features/WebXREyeTracking";
+import { type WebXRFeaturePointSystem } from "./features/WebXRFeaturePointSystem";
+import { type IWebXRHandTrackingOptions, type WebXRHandTracking } from "./features/WebXRHandTracking";
+import { type IWebXRHitTestOptions, type WebXRHitTest } from "./features/WebXRHitTest";
+import { type IWebXRImageTrackingOptions, type WebXRImageTracking } from "./features/WebXRImageTracking";
+import { type IWebXRLayersOptions, type WebXRLayers } from "./features/WebXRLayers";
+import { type IWebXRLightEstimationOptions, type WebXRLightEstimation } from "./features/WebXRLightEstimation";
+import { type IWebXRMeshDetectorOptions, type WebXRMeshDetector } from "./features/WebXRMeshDetector";
+import { type IWebXRNearInteractionOptions, type WebXRNearInteraction } from "./features/WebXRNearInteraction";
+import { type IWebXRPlaneDetectorOptions, type WebXRPlaneDetector } from "./features/WebXRPlaneDetector";
+import { type IWebXRRawCameraAccessOptions, type WebXRRawCameraAccess } from "./features/WebXRRawCameraAccess";
+import { type WebXRSpaceWarp } from "./features/WebXRSpaceWarp";
+import { type IWebXRWalkingLocomotionOptions, type WebXRWalkingLocomotion } from "./features/WebXRWalkingLocomotion";
+import { _ConsumeWebXRFeatureSpecificDisableWarning } from "./webXRFeatureWarningRegistry";
+import { type WebXRSessionManager } from "./webXRSessionManager";
 
 /**
  * Defining the interface required for a (webxr) feature
@@ -15,6 +38,11 @@ export interface IWebXRFeature extends IDisposable {
      * Should auto-attach be disabled?
      */
     disableAutoAttach: boolean;
+    /**
+     * The auto-attach policy in effect before the features manager starts a manual attachment.
+     * @internal
+     */
+    _autoAttachPolicyBeforeAttach?: boolean;
 
     /**
      * Attach the feature to the session
@@ -77,88 +105,216 @@ export class WebXRFeatureName {
     /**
      * The name of the anchor system feature
      */
-    public static readonly ANCHOR_SYSTEM = "xr-anchor-system";
+    public static readonly ANCHOR_SYSTEM = "xr-anchor-system" as const;
     /**
      * The name of the background remover feature
      */
-    public static readonly BACKGROUND_REMOVER = "xr-background-remover";
+    public static readonly BACKGROUND_REMOVER = "xr-background-remover" as const;
     /**
      * The name of the hit test feature
      */
-    public static readonly HIT_TEST = "xr-hit-test";
+    public static readonly HIT_TEST = "xr-hit-test" as const;
     /**
      * The name of the mesh detection feature
      */
-    public static readonly MESH_DETECTION = "xr-mesh-detection";
+    public static readonly MESH_DETECTION = "xr-mesh-detection" as const;
     /**
      * physics impostors for xr controllers feature
      */
-    public static readonly PHYSICS_CONTROLLERS = "xr-physics-controller";
+    public static readonly PHYSICS_CONTROLLERS = "xr-physics-controller" as const;
     /**
      * The name of the plane detection feature
      */
-    public static readonly PLANE_DETECTION = "xr-plane-detection";
+    public static readonly PLANE_DETECTION = "xr-plane-detection" as const;
     /**
      * The name of the pointer selection feature
      */
-    public static readonly POINTER_SELECTION = "xr-controller-pointer-selection";
+    public static readonly POINTER_SELECTION = "xr-controller-pointer-selection" as const;
     /**
      * The name of the teleportation feature
      */
-    public static readonly TELEPORTATION = "xr-controller-teleportation";
+    public static readonly TELEPORTATION = "xr-controller-teleportation" as const;
     /**
      * The name of the feature points feature.
      */
-    public static readonly FEATURE_POINTS = "xr-feature-points";
+    public static readonly FEATURE_POINTS = "xr-feature-points" as const;
     /**
      * The name of the hand tracking feature.
      */
-    public static readonly HAND_TRACKING = "xr-hand-tracking";
+    public static readonly HAND_TRACKING = "xr-hand-tracking" as const;
     /**
      * The name of the image tracking feature
      */
-    public static readonly IMAGE_TRACKING = "xr-image-tracking";
+    public static readonly IMAGE_TRACKING = "xr-image-tracking" as const;
     /**
      * The name of the near interaction feature
      */
-    public static readonly NEAR_INTERACTION = "xr-near-interaction";
+    public static readonly NEAR_INTERACTION = "xr-near-interaction" as const;
     /**
      * The name of the DOM overlay feature
      */
-    public static readonly DOM_OVERLAY = "xr-dom-overlay";
+    public static readonly DOM_OVERLAY = "xr-dom-overlay" as const;
     /**
      * The name of the movement feature
      */
-    public static readonly MOVEMENT = "xr-controller-movement";
+    public static readonly MOVEMENT = "xr-controller-movement" as const;
     /**
      * The name of the light estimation feature
      */
-    public static readonly LIGHT_ESTIMATION = "xr-light-estimation";
+    public static readonly LIGHT_ESTIMATION = "xr-light-estimation" as const;
     /**
      * The name of the eye tracking feature
      */
-    public static readonly EYE_TRACKING = "xr-eye-tracking";
+    public static readonly EYE_TRACKING = "xr-eye-tracking" as const;
     /**
      * The name of the walking locomotion feature
      */
-    public static readonly WALKING_LOCOMOTION = "xr-walking-locomotion";
+    public static readonly WALKING_LOCOMOTION = "xr-walking-locomotion" as const;
     /**
      * The name of the composition layers feature
      */
-    public static readonly LAYERS = "xr-layers";
+    public static readonly LAYERS = "xr-layers" as const;
     /**
      * The name of the depth sensing feature
      */
-    public static readonly DEPTH_SENSING = "xr-depth-sensing";
+    public static readonly DEPTH_SENSING = "xr-depth-sensing" as const;
     /**
      * The name of the WebXR Space Warp feature
      */
-    public static readonly SPACE_WARP = "xr-space-warp";
+    public static readonly SPACE_WARP = "xr-space-warp" as const;
     /**
      * The name of the WebXR Raw Camera Access feature
      */
-    public static readonly RAW_CAMERA_ACCESS = "xr-raw-camera-access";
+    public static readonly RAW_CAMERA_ACCESS = "xr-raw-camera-access" as const;
+    /**
+     * The name of the body tracking feature
+     */
+    public static readonly BODY_TRACKING = "xr-body-tracking" as const;
 }
+
+export type WebXRFeatureNameType = (typeof WebXRFeatureName)[Exclude<keyof typeof WebXRFeatureName, "prototype">];
+
+/**
+ * Maps feature names to their corresponding feature implementation classes.
+ */
+export interface IWebXRFeatureNameTypeMap {
+    /** Anchor system feature implementation. */
+    [WebXRFeatureName.ANCHOR_SYSTEM]: WebXRAnchorSystem;
+    /** Background remover feature implementation. */
+    [WebXRFeatureName.BACKGROUND_REMOVER]: WebXRBackgroundRemover;
+    /** Depth sensing feature implementation. */
+    [WebXRFeatureName.DEPTH_SENSING]: WebXRDepthSensing;
+    /** DOM overlay feature implementation. */
+    [WebXRFeatureName.DOM_OVERLAY]: WebXRDomOverlay;
+    /** Eye tracking feature implementation. */
+    [WebXRFeatureName.EYE_TRACKING]: WebXREyeTracking;
+    /** Feature points feature implementation. */
+    [WebXRFeatureName.FEATURE_POINTS]: WebXRFeaturePointSystem;
+    /** Hand tracking feature implementation. */
+    [WebXRFeatureName.HAND_TRACKING]: WebXRHandTracking;
+    /** Hit test feature implementation. */
+    [WebXRFeatureName.HIT_TEST]: WebXRHitTest;
+    /** Image tracking feature implementation. */
+    [WebXRFeatureName.IMAGE_TRACKING]: WebXRImageTracking;
+    /** Layers feature implementation. */
+    [WebXRFeatureName.LAYERS]: WebXRLayers;
+    /** Light estimation feature implementation. */
+    [WebXRFeatureName.LIGHT_ESTIMATION]: WebXRLightEstimation;
+    /** Mesh detection feature implementation. */
+    [WebXRFeatureName.MESH_DETECTION]: WebXRMeshDetector;
+    /** Controller movement feature implementation. */
+    [WebXRFeatureName.MOVEMENT]: WebXRControllerMovement;
+    /** Near interaction feature implementation. */
+    [WebXRFeatureName.NEAR_INTERACTION]: WebXRNearInteraction;
+    /** Physics controllers feature implementation. */
+    [WebXRFeatureName.PHYSICS_CONTROLLERS]: WebXRControllerPhysics;
+    /** Plane detection feature implementation. */
+    [WebXRFeatureName.PLANE_DETECTION]: WebXRPlaneDetector;
+    /** Controller pointer selection feature implementation. */
+    [WebXRFeatureName.POINTER_SELECTION]: WebXRControllerPointerSelection;
+    /** Raw camera access feature implementation. */
+    [WebXRFeatureName.RAW_CAMERA_ACCESS]: WebXRRawCameraAccess;
+    /** Space warp feature implementation. */
+    [WebXRFeatureName.SPACE_WARP]: WebXRSpaceWarp;
+    /** Teleportation feature implementation. */
+    [WebXRFeatureName.TELEPORTATION]: WebXRMotionControllerTeleportation;
+    /** Walking locomotion feature implementation. */
+    [WebXRFeatureName.WALKING_LOCOMOTION]: WebXRWalkingLocomotion;
+    /** Body tracking feature implementation. */
+    [WebXRFeatureName.BODY_TRACKING]: WebXRBodyTracking;
+}
+
+/**
+ * Maps feature names to their corresponding options interfaces.
+ */
+export interface IWebXRFeatureNameOptionsMap {
+    /** Anchor system feature options. */
+    [WebXRFeatureName.ANCHOR_SYSTEM]: IWebXRAnchorSystemOptions;
+    /** Background remover feature options. */
+    [WebXRFeatureName.BACKGROUND_REMOVER]: IWebXRBackgroundRemoverOptions;
+    /** Depth sensing feature options. */
+    [WebXRFeatureName.DEPTH_SENSING]: IWebXRDepthSensingOptions;
+    /** DOM overlay feature options. */
+    [WebXRFeatureName.DOM_OVERLAY]: IWebXRDomOverlayOptions;
+    /** Eye tracking feature options. */
+    [WebXRFeatureName.EYE_TRACKING]: undefined;
+    /** Feature points feature options. */
+    [WebXRFeatureName.FEATURE_POINTS]: undefined;
+    /** Hand tracking feature options. */
+    [WebXRFeatureName.HAND_TRACKING]: IWebXRHandTrackingOptions;
+    /** Hit test feature options. */
+    [WebXRFeatureName.HIT_TEST]: IWebXRHitTestOptions;
+    /** Image tracking feature options. */
+    [WebXRFeatureName.IMAGE_TRACKING]: IWebXRImageTrackingOptions;
+    /** Layers feature options. */
+    [WebXRFeatureName.LAYERS]: IWebXRLayersOptions;
+    /** Light estimation feature options. */
+    [WebXRFeatureName.LIGHT_ESTIMATION]: IWebXRLightEstimationOptions;
+    /** Mesh detection feature options. */
+    [WebXRFeatureName.MESH_DETECTION]: IWebXRMeshDetectorOptions;
+    /** Controller movement feature options. */
+    [WebXRFeatureName.MOVEMENT]: IWebXRControllerMovementOptions;
+    /** Near interaction feature options. */
+    [WebXRFeatureName.NEAR_INTERACTION]: IWebXRNearInteractionOptions;
+    /** Physics controllers feature options. */
+    [WebXRFeatureName.PHYSICS_CONTROLLERS]: IWebXRControllerPhysicsOptions;
+    /** Plane detection feature options. */
+    [WebXRFeatureName.PLANE_DETECTION]: IWebXRPlaneDetectorOptions;
+    /** Controller pointer selection feature options. */
+    [WebXRFeatureName.POINTER_SELECTION]: IWebXRControllerPointerSelectionOptions;
+    /** Raw camera access feature options. */
+    [WebXRFeatureName.RAW_CAMERA_ACCESS]: IWebXRRawCameraAccessOptions;
+    /** Space warp feature options. */
+    [WebXRFeatureName.SPACE_WARP]: undefined;
+    /** Teleportation feature options. */
+    [WebXRFeatureName.TELEPORTATION]: IWebXRTeleportationOptions;
+    /** Walking locomotion feature options. */
+    [WebXRFeatureName.WALKING_LOCOMOTION]: IWebXRWalkingLocomotionOptions;
+    /** Body tracking feature options. */
+    [WebXRFeatureName.BODY_TRACKING]: IWebXRBodyTrackingOptions;
+}
+
+/**
+ * Helper type that expands/flattens a type to show its properties inline in IntelliSense
+ */
+type Expand<T> = T extends infer O ? { [K in keyof O]: O[K] } : never;
+
+/**
+ * Helper type to resolve the specific feature type based on the feature name,
+ * or fallback to IWebXRFeature if the feature name is not in the type map.
+ */
+export type ResolveWebXRFeature<T extends WebXRFeatureNameType> = T extends keyof IWebXRFeatureNameTypeMap ? IWebXRFeatureNameTypeMap[T] : IWebXRFeature;
+
+/**
+ * Helper type to resolve the options type for a specific feature based on the feature name,
+ * or fallback to any if the feature name is not in the type map.
+ * The Expand utility type flattens the interface to show properties inline in IntelliSense.
+ */
+export type ResolveWebXRFeatureOptions<T extends WebXRFeatureNameType> = T extends keyof IWebXRFeatureNameOptionsMap
+    ? IWebXRFeatureNameOptionsMap[T] extends undefined
+        ? undefined
+        : Expand<IWebXRFeatureNameOptionsMap[T]>
+    : any;
 
 /**
  * Defining the constructor of a feature. Used to register the modules.
@@ -310,8 +466,20 @@ export class WebXRFeaturesManager implements IDisposable {
     public attachFeature(featureName: string) {
         const feature = this._features[featureName];
         if (feature && feature.enabled && !feature.featureImplementation.attached) {
-            const attached = feature.featureImplementation.attach();
-            if (!attached) {
+            const disableAutoAttachBeforeAttach = feature.featureImplementation.disableAutoAttach;
+            feature.featureImplementation._autoAttachPolicyBeforeAttach = disableAutoAttachBeforeAttach;
+            feature.featureImplementation.disableAutoAttach = false;
+            let attached: boolean;
+            try {
+                attached = feature.featureImplementation.attach();
+            } finally {
+                delete feature.featureImplementation._autoAttachPolicyBeforeAttach;
+            }
+            const intentionallyDisabledDuringAttach = feature.featureImplementation.disableAutoAttach;
+            if (!intentionallyDisabledDuringAttach) {
+                feature.featureImplementation.disableAutoAttach = disableAutoAttachBeforeAttach;
+            }
+            if (!attached && !intentionallyDisabledDuringAttach) {
                 Tools.Warn(`Feature ${featureName} failed to attach`);
             }
         }
@@ -372,16 +540,16 @@ export class WebXRFeaturesManager implements IDisposable {
      * @param required is this feature required to the app. If set to true the session init will fail if the feature is not available.
      * @returns a new constructed feature or throws an error if feature not found or conflicts with another enabled feature.
      */
-    public enableFeature(
+    public enableFeature<T extends WebXRFeatureNameType>(
         // eslint-disable-next-line @typescript-eslint/naming-convention
-        featureName: string | { Name: string },
+        featureName: T | { Name: T },
         version: number | string = "latest",
-        moduleOptions: any = {},
+        moduleOptions: ResolveWebXRFeatureOptions<T> = {} as ResolveWebXRFeatureOptions<T>,
         attachIfPossible: boolean = true,
         required: boolean = true
-    ): IWebXRFeature {
+    ): ResolveWebXRFeature<T> {
         const name = typeof featureName === "string" ? featureName : featureName.Name;
-        let versionToLoad = 0;
+        let versionToLoad: number;
         if (typeof version === "string") {
             if (!version) {
                 throw new Error(`Error in provided version - ${name} (${version})`);
@@ -427,7 +595,10 @@ export class WebXRFeaturesManager implements IDisposable {
                 throw new Error(`Dependant features missing. Make sure the following features are enabled - ${constructed.dependsOn.join(", ")}`);
             }
         }
-        if (constructed.isCompatible()) {
+        _ConsumeWebXRFeatureSpecificDisableWarning(constructed);
+        const isCompatible = constructed.isCompatible();
+        const emittedSpecificDisableWarning = _ConsumeWebXRFeatureSpecificDisableWarning(constructed);
+        if (isCompatible) {
             this._features[name] = {
                 featureImplementation: constructed,
                 enabled: true,
@@ -446,13 +617,15 @@ export class WebXRFeaturesManager implements IDisposable {
                 this._features[name].featureImplementation.disableAutoAttach = true;
             }
 
-            return this._features[name].featureImplementation;
+            return this._features[name].featureImplementation as ResolveWebXRFeature<T>;
         } else {
             if (required) {
                 throw new Error("required feature not compatible");
             } else {
-                Tools.Warn(`Feature ${name} not compatible with the current environment/browser and was not enabled.`);
-                return constructed;
+                if (!emittedSpecificDisableWarning) {
+                    Tools.Warn(`Feature ${name} not compatible with the current environment/browser and was not enabled.`);
+                }
+                return constructed as ResolveWebXRFeature<T>;
             }
         }
     }
@@ -462,8 +635,8 @@ export class WebXRFeaturesManager implements IDisposable {
      * @param featureName the name of the feature to load
      * @returns the feature class, if found
      */
-    public getEnabledFeature(featureName: string): IWebXRFeature {
-        return this._features[featureName] && this._features[featureName].featureImplementation;
+    public getEnabledFeature<T extends WebXRFeatureNameType>(featureName: T): ResolveWebXRFeature<T> {
+        return this._features[featureName] && (this._features[featureName].featureImplementation as ResolveWebXRFeature<T>);
     }
 
     /**
@@ -501,6 +674,7 @@ export class WebXRFeaturesManager implements IDisposable {
                 }
             }
             if (feature.featureImplementation.getXRSessionInitExtension) {
+                // eslint-disable-next-line no-await-in-loop
                 const extended = await feature.featureImplementation.getXRSessionInitExtension();
                 xrSessionInit = {
                     ...xrSessionInit,

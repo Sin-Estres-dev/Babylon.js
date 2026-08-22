@@ -1,11 +1,9 @@
-// eslint-disable-next-line import/no-internal-modules
-import type { IDisposable, Nullable } from "core/index";
-import type { PropertyValues } from "lit";
+import { type IDisposable, type Nullable } from "core/index";
+import { type PropertyValues, LitElement, css, html } from "lit";
 
-import { LitElement, css, html } from "lit";
 import { customElement, property } from "lit/decorators.js";
-import { ViewerElement } from "./viewerElement";
-import { ViewerHotSpotResult } from "./viewer";
+import { ViewerElementBase } from "./viewerElementBase";
+import { ViewerHotSpotResult } from "./viewerBase";
 
 /**
  * Displays child elements at the screen space location of a hotspot in a babylon-viewer.
@@ -72,7 +70,7 @@ export class HTML3DAnnotationElement extends LitElement {
      * The name of the hotspot to track.
      */
     @property({ attribute: "hotspot" })
-    public hotSpot: string = "";
+    public accessor hotSpot: string = "";
 
     /** @internal */
     public override connectedCallback(): void {
@@ -82,6 +80,7 @@ export class HTML3DAnnotationElement extends LitElement {
         this._connectingAbortController = new AbortController();
         const abortSignal = this._connectingAbortController.signal;
 
+        // eslint-disable-next-line @typescript-eslint/no-floating-promises
         (async () => {
             // Custom element registration can happen at any time via a call to customElements.define, which means it is possible
             // the parent custom element hasn't been defined yet. This especially can happen if the order of imports and exports
@@ -95,7 +94,7 @@ export class HTML3DAnnotationElement extends LitElement {
                 }
             }
 
-            if (!(this.parentElement instanceof ViewerElement)) {
+            if (!(this.parentElement instanceof ViewerElementBase)) {
                 // eslint-disable-next-line no-console
                 console.warn("The babylon-viewer-annotation element must be a child of a babylon-viewer element.");
                 return;

@@ -1,37 +1,32 @@
-import type { Nullable } from "core/types";
-import type { Observer } from "core/Misc/observable";
-import { Observable } from "core/Misc/observable";
-import type { Matrix } from "core/Maths/math.vector";
-import { Vector2, Vector3, TmpVectors } from "core/Maths/math.vector";
+import { type Nullable } from "core/types";
+import { type Observer, Observable } from "core/Misc/observable";
+import { type Matrix, Vector2, Vector3, TmpVectors } from "core/Maths/math.vector";
 import { Tools } from "core/Misc/tools";
-import type { PointerInfoPre, PointerInfo, PointerInfoBase } from "core/Events/pointerEvents";
-import { PointerEventTypes } from "core/Events/pointerEvents";
+import { type PointerInfoPre, type PointerInfo, type PointerInfoBase, PointerEventTypes } from "core/Events/pointerEvents";
 import { ClipboardEventTypes, ClipboardInfo } from "core/Events/clipboardEvents";
-import type { KeyboardInfoPre } from "core/Events/keyboardEvents";
-import { KeyboardEventTypes } from "core/Events/keyboardEvents";
-import type { Camera } from "core/Cameras/camera";
+import { type KeyboardInfoPre, KeyboardEventTypes } from "core/Events/keyboardEvents";
+import { type Camera } from "core/Cameras/camera";
 import { Texture } from "core/Materials/Textures/texture";
-import type { IDynamicTextureOptions } from "core/Materials/Textures/dynamicTexture";
-import { DynamicTexture } from "core/Materials/Textures/dynamicTexture";
-import type { AbstractMesh } from "core/Meshes/abstractMesh";
+import { type IDynamicTextureOptions, DynamicTexture } from "core/Materials/Textures/dynamicTexture";
+import { type AbstractMesh } from "core/Meshes/abstractMesh";
 import { Layer } from "core/Layers/layer";
-import type { Scene } from "core/scene";
+import { type Scene } from "core/scene";
 
-import { Container } from "./controls/container";
-import { Control } from "./controls/control";
+import { Container } from "./controls/container.pure";
+import { Control } from "./controls/control.pure";
 import { Style } from "./style";
 import { Measure } from "./measure";
 import { Constants } from "core/Engines/constants";
 import { Viewport } from "core/Maths/math.viewport";
 import { Color3 } from "core/Maths/math.color";
 import { WebRequest } from "core/Misc/webRequest";
-import type { IPointerEvent, IWheelEvent } from "core/Events/deviceInputEvents";
+import { type IPointerEvent, type IWheelEvent } from "core/Events/deviceInputEvents";
 import { RandomGUID } from "core/Misc/guid";
 import { GetClass } from "core/Misc/typeStore";
 import { DecodeBase64ToBinary } from "core/Misc/stringTools";
 
-import type { StandardMaterial } from "core/Materials/standardMaterial";
-import type { AbstractEngine } from "core/Engines/abstractEngine";
+import { type StandardMaterial } from "core/Materials/standardMaterial";
+import { type AbstractEngine } from "core/Engines/abstractEngine";
 
 /**
  * Interface used to define options to create an AdvancedDynamicTexture
@@ -163,6 +158,7 @@ export class AdvancedDynamicTexture extends DynamicTexture {
     /**
      * Gets or sets a boolean indicating that the canvas must be reverted on Y when updating the texture
      */
+    // eslint-disable-next-line @typescript-eslint/naming-convention
     public applyYInversionOnUpdate = true;
 
     /**
@@ -726,6 +722,9 @@ export class AdvancedDynamicTexture extends DynamicTexture {
         if (this.adjustToEngineHardwareScalingLevel) {
             // force the renderScale to the engine's hardware scaling level
             this._renderScale = engine.getHardwareScalingLevel();
+            // calculate the max renderScale, based on the max texture size of engine.getCaps().maxTextureSize (enforced by some mobile devices)
+            this._renderScale =
+                1 / Math.max(this._renderScale, engine.getRenderWidth() / engine.getCaps().maxTextureSize, engine.getRenderHeight() / engine.getCaps().maxTextureSize);
         }
         const textureSize = this.getSize();
         let renderWidth = engine.getRenderWidth() * this._renderScale;
@@ -742,6 +741,14 @@ export class AdvancedDynamicTexture extends DynamicTexture {
         }
         if (textureSize.width !== renderWidth || textureSize.height !== renderHeight) {
             this.scaleTo(renderWidth, renderHeight);
+            if (this.adjustToEngineHardwareScalingLevel) {
+                const engineRenderScale = 1 / engine.getHardwareScalingLevel();
+                const scale = this._renderScale * engineRenderScale;
+                this._rootContainer.scaleX = scale;
+                this._rootContainer.scaleY = scale;
+                this._rootContainer.widthInPixels = renderWidth / scale;
+                this._rootContainer.heightInPixels = renderHeight / scale;
+            }
             this.markAsDirty();
             if (this._idealWidth || this._idealHeight) {
                 this._rootContainer._markAllAsDirty();
@@ -762,11 +769,13 @@ export class AdvancedDynamicTexture extends DynamicTexture {
         const size = this.getSize();
         const globalViewPort = this._fullscreenViewport.toGlobal(size.width, size.height);
 
-        const targetX = Math.round(globalViewPort.width * (1 / this.rootContainer.scaleX));
-        const targetY = Math.round(globalViewPort.height * (1 / this.rootContainer.scaleY));
+        const targetX = Math.round(globalViewPort.width / this._rootContainer.scaleX);
+        const targetY = Math.round(globalViewPort.height / this._rootContainer.scaleY);
 
-        globalViewPort.x += (globalViewPort.width - targetX) / 2;
-        globalViewPort.y += (globalViewPort.height - targetY) / 2;
+        const scale = this._adjustToEngineHardwareScalingLevel ? this._renderScale / (this.getScene()?.getEngine().getHardwareScalingLevel() || 1) : 1;
+
+        globalViewPort.x += (globalViewPort.width / scale - targetX) / 2;
+        globalViewPort.y += (globalViewPort.height / scale - targetY) / 2;
 
         globalViewPort.width = targetX;
         globalViewPort.height = targetY;
@@ -1018,7 +1027,7 @@ export class AdvancedDynamicTexture extends DynamicTexture {
                     const transformedX = x / engine.getHardwareScalingLevel() - rigViewport.x;
                     const transformedY = y / engine.getHardwareScalingLevel() - (engine.getRenderHeight() - rigViewport.y - rigViewport.height);
                     // check if the pointer is in the camera's viewport
-                    if (transformedX < 0 || transformedY < 0 || x > rigViewport.width || y > rigViewport.height) {
+                    if (transformedX < 0 || transformedY < 0 || transformedX > rigViewport.width || transformedY > rigViewport.height) {
                         // out of viewport - don't use this camera
                         return;
                     }
@@ -1117,7 +1126,7 @@ export class AdvancedDynamicTexture extends DynamicTexture {
         });
         this._focusProperties.total = sortedTabbableControls.length;
         // if no control is focused, focus the first one
-        let nextIndex = -1;
+        let nextIndex: number;
         if (!this._focusedControl) {
             nextIndex = forward ? 0 : sortedTabbableControls.length - 1;
         } else {
@@ -1222,7 +1231,7 @@ export class AdvancedDynamicTexture extends DynamicTexture {
         if (this.wrapV === Texture.WRAP_ADDRESSMODE || this.wrapV === Texture.MIRROR_ADDRESSMODE) {
             if (result.y > 1) {
                 let fY = result.y - Math.trunc(result.y);
-                if (this.wrapV === Texture.MIRROR_ADDRESSMODE && Math.trunc(result.x) % 2 === 1) {
+                if (this.wrapV === Texture.MIRROR_ADDRESSMODE && Math.trunc(result.y) % 2 === 1) {
                     fY = 1 - fY;
                 }
                 result.y = fY;
@@ -1497,8 +1506,8 @@ export class AdvancedDynamicTexture extends DynamicTexture {
      * @param urlRewriter defines an url rewriter to update urls before sending them to the controls
      * @returns a promise that will resolve on success
      */
-    public parseFromSnippetAsync(snippetId: string, scaleToSize?: boolean, urlRewriter?: (url: string) => string): Promise<AdvancedDynamicTexture> {
-        return AdvancedDynamicTexture.ParseFromSnippetAsync(snippetId, scaleToSize, this, urlRewriter);
+    public async parseFromSnippetAsync(snippetId: string, scaleToSize?: boolean, urlRewriter?: (url: string) => string): Promise<AdvancedDynamicTexture> {
+        return await AdvancedDynamicTexture.ParseFromSnippetAsync(snippetId, scaleToSize, this, urlRewriter);
     }
 
     /**
@@ -1528,16 +1537,16 @@ export class AdvancedDynamicTexture extends DynamicTexture {
      * @param urlRewriter defines an url rewriter to update urls before sending them to the controls
      * @returns a promise that will resolve on success
      */
-    public parseFromURLAsync(url: string, scaleToSize?: boolean, urlRewriter?: (url: string) => string): Promise<AdvancedDynamicTexture> {
-        return AdvancedDynamicTexture.ParseFromFileAsync(url, scaleToSize, this, urlRewriter);
+    public async parseFromURLAsync(url: string, scaleToSize?: boolean, urlRewriter?: (url: string) => string): Promise<AdvancedDynamicTexture> {
+        return await AdvancedDynamicTexture.ParseFromFileAsync(url, scaleToSize, this, urlRewriter);
     }
 
-    private static _LoadURLContentAsync(url: string, snippet: boolean = false): Promise<any> {
+    private static async _LoadURLContentAsync(url: string, snippet: boolean = false): Promise<any> {
         if (url === "") {
-            return Promise.reject("No URL provided");
+            throw new Error("No URL provided");
         }
 
-        return new Promise((resolve, reject) => {
+        return await new Promise((resolve, reject) => {
             const request = new WebRequest();
             request.addEventListener("readystatechange", () => {
                 if (request.readyState == 4) {
@@ -1552,6 +1561,7 @@ export class AdvancedDynamicTexture extends DynamicTexture {
                         const serializationObject = JSON.parse(gui);
                         resolve(serializationObject);
                     } else {
+                        // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
                         reject("Unable to load");
                     }
                 }

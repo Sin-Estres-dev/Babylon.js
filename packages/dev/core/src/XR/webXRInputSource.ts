@@ -1,16 +1,16 @@
 import { Observable } from "../Misc/observable";
-import type { AbstractMesh } from "../Meshes/abstractMesh";
-import { Quaternion, Vector3 } from "../Maths/math.vector";
-import type { Ray } from "../Culling/ray";
-import type { Scene } from "../scene";
-import type { WebXRAbstractMotionController } from "./motionController/webXRAbstractMotionController";
-import { WebXRMotionControllerManager } from "./motionController/webXRMotionControllerManager";
-import { Tools } from "../Misc/tools";
-import type { WebXRCamera } from "./webXRCamera";
-import type { WebXRSessionManager } from "./webXRSessionManager";
-import { Mesh } from "../Meshes/mesh";
+import { type AbstractMesh } from "../Meshes/abstractMesh";
+import { Quaternion, Vector3 } from "../Maths/math.vector.pure";
+import { type Ray } from "../Culling/ray";
+import { type Scene } from "../scene";
+import { type WebXRAbstractMotionController } from "./motionController/webXRAbstractMotionController";
+import { WebXRMotionControllerManager } from "./motionController/webXRMotionControllerManager.pure";
+import { Tools } from "../Misc/tools.pure";
+import { type WebXRCamera } from "./webXRCamera";
+import { type WebXRSessionManager } from "./webXRSessionManager";
+import { Mesh } from "../Meshes/mesh.pure";
 
-let idCount = 0;
+let IdCount = 0;
 
 /**
  * Configuration options for the WebXR controller creation
@@ -95,7 +95,7 @@ export class WebXRInputSource {
         public inputSource: XRInputSource,
         private _options: IWebXRControllerOptions = {}
     ) {
-        this._uniqueId = `controller-${idCount++}-${inputSource.targetRayMode}-${inputSource.handedness}`;
+        this._uniqueId = `controller-${IdCount++}-${inputSource.targetRayMode}-${inputSource.handedness}`;
 
         this.pointer = new Mesh(`${this._uniqueId}-pointer`, _scene);
         this.pointer.rotationQuaternion = new Quaternion();
@@ -109,12 +109,14 @@ export class WebXRInputSource {
 
         // for now only load motion controllers if gamepad object available
         if (this.inputSource.gamepad && this.inputSource.targetRayMode === "tracked-pointer") {
+            // eslint-disable-next-line github/no-then
             WebXRMotionControllerManager.GetMotionControllerWithXRInput(inputSource, _scene, this._options.forceControllerProfile).then(
                 (motionController) => {
                     this.motionController = motionController;
                     this.onMotionControllerInitObservable.notifyObservers(motionController);
                     // should the model be loaded?
                     if (!this._options.doNotLoadControllerMesh && !this.motionController._doNotLoadControllerMesh) {
+                        // eslint-disable-next-line @typescript-eslint/no-floating-promises, github/no-then
                         this.motionController.loadModel().then((success) => {
                             if (success && this.motionController && this.motionController.rootMesh) {
                                 if (this._options.renderingGroupId) {

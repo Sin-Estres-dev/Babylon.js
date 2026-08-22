@@ -16,6 +16,10 @@ varying vNormalW: vec3f;
 varying vColor: vec4f;
 #endif
 
+#if defined(CLUSTLIGHT_BATCH) && CLUSTLIGHT_BATCH > 0
+varying vViewDepth: f32;
+#endif
+
 #include<mainUVVaryingDeclaration>[1..7]
 
 // Helper functions
@@ -81,6 +85,7 @@ varying vDirectionW: vec3f;
 
 #include<imageProcessingFunctions>
 
+#include<textureRepetitionFunctions>
 #include<bumpFragmentMainFunctions>
 #include<bumpFragmentFunctions>
 #include<clipPlaneFragmentDeclaration>
@@ -109,7 +114,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 #ifdef NORMAL
 	var normalW: vec3f = normalize(fragmentInputs.vNormalW);
 #else
-	var normalW: vec3f = normalize(-cross(dpdx(fragmentInputs.vPositionW), dpdy(fragmentInputs.vPositionW)));
+	var normalW: vec3f = normalize(cross(dpdx(fragmentInputs.vPositionW), dpdy(fragmentInputs.vPositionW))) *  scene.vEyePosition.w;
 #endif
 
 #include<bumpFragment>
@@ -119,7 +124,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 #endif
 
 #ifdef DIFFUSE
-	baseColor = textureSample(diffuseSampler, diffuseSamplerSampler, fragmentInputs.vDiffuseUV + uvOffset);
+	baseColor = TEXRD(diffuseSampler, diffuseSamplerSampler, fragmentInputs.vDiffuseUV + uvOffset);
 
 	#if defined(ALPHATEST) && !defined(ALPHATEST_AFTERALLALPHACOMPUTATIONS)
 		if (baseColor.a < uniforms.alphaCutOff) {
@@ -141,7 +146,10 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 	#include<decalFragment>(surfaceAlbedo, baseColor, GAMMADECAL, _GAMMADECAL_NOTUSED_)
 #endif
 
+#define DEPTHPREPASS_SKIP_EARLY_RETURN
 #include<depthPrePass>
+
+#ifndef DEPTHPREPASS
 
 #if defined(VERTEXCOLOR) || defined(INSTANCESCOLOR) && defined(INSTANCES)
 	baseColor = vec4f(baseColor.rgb * fragmentInputs.vColor.rgb, baseColor.a);
@@ -162,7 +170,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 	var baseAmbientColor: vec3f =  vec3f(1., 1., 1.);
 
 #ifdef AMBIENT
-	baseAmbientColor = textureSample(ambientSampler, ambientSamplerSampler, fragmentInputs.vAmbientUV + uvOffset).rgb * uniforms.vAmbientInfos.y;
+	baseAmbientColor = TEXRD(ambientSampler, ambientSamplerSampler, fragmentInputs.vAmbientUV + uvOffset).rgb * uniforms.vAmbientInfos.y;
 #endif
 
 #define CUSTOM_FRAGMENT_BEFORE_LIGHTS
@@ -172,7 +180,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 	// Specular map
 #ifdef SPECULARTERM
 	#ifdef SPECULAR
-		var specularMapColor: vec4f = textureSample(specularSampler, specularSamplerSampler, fragmentInputs.vSpecularUV + uvOffset);
+		var specularMapColor: vec4f = TEXRD(specularSampler, specularSamplerSampler, fragmentInputs.vSpecularUV + uvOffset);
 		specularColor = specularMapColor.rgb;
 		#ifdef GLOSSINESS
 			glossiness = glossiness * specularMapColor.a;
@@ -191,7 +199,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 	var numLights: f32 = 0.;
 
 #ifdef LIGHTMAP
-	var lightmapColor: vec4f = textureSample(lightmapSampler, lightmapSamplerSampler, fragmentInputs.vLightmapUV + uvOffset);
+	var lightmapColor: vec4f = TEXRD(lightmapSampler, lightmapSamplerSampler, fragmentInputs.vLightmapUV + uvOffset);
     #ifdef RGBDLIGHTMAP
         lightmapColor = vec4f(fromRGBD(lightmapColor), lightmapColor.a);
     #endif
@@ -299,7 +307,7 @@ var reflectionColor: vec4f =  vec4f(0., 0., 0., 1.);
 #endif
 
 #ifdef OPACITY
-	var opacityMap: vec4f = textureSample(opacitySampler, opacitySamplerSampler, fragmentInputs.vOpacityUV + uvOffset);
+	var opacityMap: vec4f = TEXRD(opacitySampler, opacitySamplerSampler, fragmentInputs.vOpacityUV + uvOffset);
 
 #ifdef OPACITYRGB
 	opacityMap = vec4f(opacityMap.rgb *  vec3f(0.3, 0.59, 0.11), opacityMap.a);
@@ -335,7 +343,7 @@ var reflectionColor: vec4f =  vec4f(0., 0., 0., 1.);
 	// Emissive
 	var emissiveColor: vec3f = uniforms.vEmissiveColor;
 #ifdef EMISSIVE
-	emissiveColor += textureSample(emissiveSampler, emissiveSamplerSampler, fragmentInputs.vEmissiveUV + uvOffset).rgb * uniforms.vEmissiveInfos.y;
+	emissiveColor += TEXRD(emissiveSampler, emissiveSamplerSampler, fragmentInputs.vEmissiveUV + uvOffset).rgb * uniforms.vEmissiveInfos.y;
 #endif
 
 #ifdef EMISSIVEFRESNEL
@@ -377,7 +385,7 @@ var reflectionColor: vec4f =  vec4f(0., 0., 0., 1.);
 
 	// Composition
 #ifdef EMISSIVEASILLUMINATION
-	var color: vec4f =  vec4f(clamp(finalDiffuse * baseAmbientColor + finalSpecular + reflectionColor.rgb + emissiveColor + refractionColor.rgb, 0.0, 1.0), alpha);
+	var color: vec4f =  vec4f(clamp(finalDiffuse * baseAmbientColor + finalSpecular + reflectionColor.rgb + emissiveColor + refractionColor.rgb, vec3f(0.0), vec3f(1.0)), alpha);
 #else
 	var color: vec4f =  vec4f(finalDiffuse * baseAmbientColor + finalSpecular + reflectionColor.rgb + refractionColor.rgb, alpha);
 #endif
@@ -418,6 +426,7 @@ color = vec4f(max(color.rgb, vec3f(0.)), color.a);
 
 #define CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR
 #ifdef PREPASS
+#if SCENE_MRT_COUNT > 0
 	var writeGeometryInfo: f32 = select(0.0, 1.0, color.a > 0.4);
 	var fragData: array<vec4<f32>, SCENE_MRT_COUNT>;
 
@@ -457,6 +466,10 @@ color = vec4f(max(color.rgb, vec3f(0.)), color.a);
 
 	#ifdef PREPASS_SCREENSPACE_DEPTH
 		fragData[PREPASS_SCREENSPACE_DEPTH_INDEX] = vec4f(fragmentInputs.position.z, 0.0, 0.0, writeGeometryInfo);
+	#endif
+
+	#ifdef PREPASS_NORMALIZED_VIEW_DEPTH
+		fragData[PREPASS_NORMALIZED_VIEW_DEPTH_INDEX] = vec4f(fragmentInputs.vNormViewDepth, 0.0, 0.0, writeGeometryInfo);
 	#endif
 
 	#ifdef PREPASS_NORMAL
@@ -512,6 +525,7 @@ color = vec4f(max(color.rgb, vec3f(0.)), color.a);
 		fragmentOutputs.fragData7 = fragData[7];
 	#endif
 #endif
+#endif
 
 #if !defined(PREPASS) && !defined(ORDER_INDEPENDENT_TRANSPARENCY)
 	fragmentOutputs.color = color;
@@ -528,5 +542,7 @@ color = vec4f(max(color.rgb, vec3f(0.)), color.a);
 #endif
 
 #define CUSTOM_FRAGMENT_MAIN_END
+
+#endif
 
 }

@@ -1,15 +1,15 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
-import type { Scene, IDisposable } from "../scene";
+import { type Scene, type IDisposable } from "../scene";
 import { EngineStore } from "../Engines/engineStore";
-import type { AbstractMesh } from "../Meshes/abstractMesh";
-import { Mesh } from "../Meshes/mesh";
-import type { Nullable } from "../types";
-import type { Observer } from "./observable";
-import { Observable } from "./observable";
+import { type AbstractMesh } from "../Meshes/abstractMesh";
+import { Mesh } from "../Meshes/mesh.pure";
+import { type Nullable } from "../types";
+import { type Observer, Observable } from "./observable";
+import { _IsSideEffectImplemented } from "./devTools";
 
 /**
  * Defines the root class used to create scene optimization to use with SceneOptimizer
- * @description More details at https://doc.babylonjs.com/features/featuresDeepDive/scene/sceneOptimizer
+ * @see https://doc.babylonjs.com/features/featuresDeepDive/scene/sceneOptimizer
  */
 export class SceneOptimization {
     /**
@@ -368,7 +368,7 @@ export class MergeMeshesOptimization extends SceneOptimization {
             return false;
         }
 
-        const mesh = <Mesh>abstractMesh;
+        const mesh = abstractMesh;
 
         if (mesh.isDisposed()) {
             return false;
@@ -449,7 +449,7 @@ export class MergeMeshesOptimization extends SceneOptimization {
 
         // Call the octree system optimization if it is defined.
         const sceneAsAny = scene as any;
-        if (sceneAsAny.createOrUpdateSelectionOctree) {
+        if (_IsSideEffectImplemented(sceneAsAny.createOrUpdateSelectionOctree)) {
             if (updateSelectionTree != undefined) {
                 if (updateSelectionTree) {
                     sceneAsAny.createOrUpdateSelectionOctree();
@@ -836,6 +836,8 @@ export class SceneOptimizer implements IDisposable {
      * @param onFailure defines a callback to call on failure
      * @returns the new SceneOptimizer object
      */
+    // This function i s not technically Async
+    // eslint-disable-next-line no-restricted-syntax
     public static OptimizeAsync(scene: Scene, options?: SceneOptimizerOptions, onSuccess?: () => void, onFailure?: () => void): SceneOptimizer {
         const optimizer = new SceneOptimizer(scene, options || SceneOptimizerOptions.ModerateDegradationAllowed(), false);
 

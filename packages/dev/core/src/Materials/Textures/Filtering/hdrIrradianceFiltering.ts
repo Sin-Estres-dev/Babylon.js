@@ -1,12 +1,12 @@
 import { Vector3 } from "../../../Maths/math";
 import { ILog2 } from "../../../Maths/math.scalar.functions";
-import { BaseTexture } from "../baseTexture";
-import type { AbstractEngine } from "../../../Engines/abstractEngine";
-import type { Effect } from "../../../Materials/effect";
+import { BaseTexture } from "../baseTexture.pure";
+import { type AbstractEngine } from "../../../Engines/abstractEngine";
+import { type Effect } from "../../../Materials/effect";
 import { Constants } from "../../../Engines/constants";
-import { EffectWrapper, EffectRenderer } from "../../../Materials/effectRenderer";
-import type { Nullable } from "../../../types";
-import type { RenderTargetWrapper } from "../../../Engines/renderTargetWrapper";
+import { EffectWrapper, EffectRenderer } from "../../../Materials/effectRenderer.pure";
+import { type Nullable } from "../../../types";
+import { type RenderTargetWrapper } from "../../../Engines/renderTargetWrapper";
 
 import { ShaderLanguage } from "core/Materials/shaderLanguage";
 import { IblCdfGenerator } from "../../../Rendering/iblCdfGenerator";
@@ -139,7 +139,7 @@ export class HDRIrradianceFiltering {
         this._engine.restoreDefaultFramebuffer();
         effect.setTexture("inputTexture", null);
         effect.setTexture("icdfTexture", null);
-        const irradianceTexture = new BaseTexture(texture.getScene(), outputTexture.texture!);
+        const irradianceTexture = new BaseTexture(texture.getScene(), outputTexture.texture);
         irradianceTexture.name = texture.name + "_irradiance";
         irradianceTexture.displayName = texture.name + "_irradiance";
         irradianceTexture.gammaSpace = false;
@@ -200,6 +200,7 @@ export class HDRIrradianceFiltering {
      * @param texture Texture to filter
      * @returns Promise called when prefiltering is done
      */
+    // eslint-disable-next-line @typescript-eslint/naming-convention
     public async prefilter(texture: BaseTexture): Promise<BaseTexture> {
         if (!this._engine._features.allowTexturePrefiltering) {
             throw new Error("HDR prefiltering is not available in WebGL 1., you can use real time filtering instead.");
@@ -217,6 +218,13 @@ export class HDRIrradianceFiltering {
         await this._effectWrapper.effect.whenCompiledAsync();
 
         const irradianceTexture = this._prefilterInternal(texture);
+
+        if (this.useCdf) {
+            // eslint-disable-next-line github/no-then
+            await this._cdfGenerator.findDominantDirection().then((dir) => {
+                irradianceTexture._dominantDirection = dir;
+            });
+        }
         this._effectRenderer.dispose();
         this._effectWrapper.dispose();
         this._cdfGenerator?.dispose();

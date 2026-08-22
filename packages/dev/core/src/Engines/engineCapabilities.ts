@@ -1,6 +1,7 @@
 /**
  * Interface used to describe the capabilities of the engine relatively to the current browser
  */
+// eslint-disable-next-line @typescript-eslint/naming-convention
 export interface EngineCapabilities {
     /** Maximum textures units per fragment shader */
     maxTexturesImageUnits: number;
@@ -26,6 +27,13 @@ export interface EngineCapabilities {
     maxVertexUniformVectors: number;
     /** Maximum number of uniforms per fragment shader */
     maxFragmentUniformVectors: number;
+    /**
+     * Maximum number of uniform buffers that can be bound to a single shader stage.
+     * Only reported by engines where this is a hard, enforced limit (WebGPU). Left undefined elsewhere.
+     */
+    maxUniformBuffersPerShaderStage?: number;
+    /** The number of bits that can be accurately represented in shader floats */
+    shaderFloatPrecision: number;
     /** Defines if standard derivatives (dx/dy) are supported */
     standardDerivatives: boolean;
     /** Defines if s3tc texture compression is supported */
@@ -79,6 +87,8 @@ export interface EngineCapabilities {
     depthTextureExtension: boolean;
     /** Defines if float color buffer are supported */
     colorBufferFloat: boolean;
+    /** Defines if float color blending is supported */
+    blendFloat: boolean;
     /** Defines if half float color buffer are supported */
     colorBufferHalfFloat?: boolean;
     /** Gets disjoint timer query extension (null if not supported) */
@@ -123,4 +133,10 @@ export interface EngineCapabilities {
     rg11b10ufColorRenderable: boolean;
     /** Defines if EXT_texture_norm16 is available which enables the following texture formats: R16_EXT, RG16_EXT, RGB16_EXT, RGBA16_EXT, R16_SNORM_EXT, RG16_SNORM_EXT, RGB16_SNORM_EXT, RGBA16_SNORM_EXT */
     textureNorm16: boolean;
+    /** Defines if blend parameters can be defined per target */
+    blendParametersPerTarget: boolean;
+    /** Defines if dual source blending is supported */
+    dualSourceBlending: boolean;
+    /** Defines if read-only and read-write storage textures are supported (WebGPU only, requires the readonly_and_readwrite_storage_textures WGSL language feature) */
+    supportReadWriteStorageTextures: boolean;
 }

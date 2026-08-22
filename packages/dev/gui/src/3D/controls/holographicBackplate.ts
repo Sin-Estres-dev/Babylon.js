@@ -1,11 +1,11 @@
-import type { TransformNode } from "core/Meshes/transformNode";
-import type { Mesh } from "core/Meshes/mesh";
+import { type TransformNode } from "core/Meshes/transformNode";
+import { type Mesh } from "core/Meshes/mesh";
 import { CreateBox } from "core/Meshes/Builders/boxBuilder";
-import type { Scene } from "core/scene";
-import { FluentBackplateMaterial } from "../materials/fluentBackplate/fluentBackplateMaterial";
+import { type Scene } from "core/scene";
+import { FluentBackplateMaterial } from "../materials/fluentBackplate/fluentBackplateMaterial.pure";
 import { Control3D } from "./control3D";
 import { SceneLoader } from "core/Loading/sceneLoader";
-import type { AbstractMesh } from "core/Meshes/abstractMesh";
+import { type AbstractMesh } from "core/Meshes/abstractMesh";
 import { Tools } from "core/Misc/tools";
 
 /**
@@ -79,6 +79,7 @@ export class HolographicBackplate extends Control3D {
         collisionMesh.isPickable = true;
         collisionMesh.visibility = 0;
         const baseUrl = Tools.GetAssetUrl(HolographicBackplate.MODEL_BASE_URL);
+        // eslint-disable-next-line @typescript-eslint/no-floating-promises, github/no-then
         SceneLoader.ImportMeshAsync(undefined, baseUrl, HolographicBackplate.MODEL_FILENAME, scene).then((result) => {
             const importedModel = result.meshes[1];
             importedModel.name = `${this.name}_frontPlate`;

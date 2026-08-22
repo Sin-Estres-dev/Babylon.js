@@ -1,19 +1,21 @@
 import { Logger } from "../Misc/logger";
-import type { Scene } from "../scene";
-import { Vector3, Vector2 } from "../Maths/math.vector";
-import { VertexBuffer } from "../Buffers/buffer";
-import { Mesh } from "../Meshes/mesh";
+import { type Scene } from "../scene";
+import { Vector3, Vector2 } from "../Maths/math.vector.pure";
+import { VertexBuffer } from "../Buffers/buffer.pure";
+import { Mesh } from "../Meshes/mesh.pure";
 import { VertexData } from "../Meshes/mesh.vertexData";
-import type { Nullable } from "../types";
+import { type Nullable } from "../types";
 import { Path2 } from "../Maths/math.path";
 import { Epsilon } from "../Maths/math.constants";
 import { EngineStore } from "../Engines/engineStore";
 
+// eslint-disable-next-line @typescript-eslint/naming-convention
 declare let earcut: any;
 /**
  * Vector2 wth index property
  */
 class IndexedVector2 extends Vector2 {
+    /** @internal */
     constructor(
         original: Vector2,
         /** Index of the vector2 */
@@ -27,8 +29,10 @@ class IndexedVector2 extends Vector2 {
  * Defines points to create a polygon
  */
 class PolygonPoints {
+    /** @internal */
     elements = [] as IndexedVector2[];
 
+    /** @internal */
     add(originalPoints: Array<Vector2>): Array<IndexedVector2> {
         const result: IndexedVector2[] = [];
         for (const point of originalPoints) {
@@ -40,6 +44,7 @@ class PolygonPoints {
         return result;
     }
 
+    /** @internal */
     computeBounds(): { min: Vector2; max: Vector2; width: number; height: number } {
         const lmin = new Vector2(this.elements[0].x, this.elements[0].y);
         const lmax = new Vector2(this.elements[0].x, this.elements[0].y);
@@ -177,7 +182,7 @@ export class PolygonMeshBuilder {
 
         let points: Vector2[];
         if (contours instanceof Path2) {
-            points = (<Path2>contours).getPoints();
+            points = contours.getPoints();
         } else {
             points = <Vector2[]>contours;
         }
@@ -331,33 +336,33 @@ export class PolygonMeshBuilder {
                 vn = vn.scale(-1);
             }
 
-            const vc_norm = vc.normalizeToNew();
-            let vp_norm = vp.normalizeToNew();
-            let vn_norm = vn.normalizeToNew();
+            const vcNorm = vc.normalizeToNew();
+            let vpNorm = vp.normalizeToNew();
+            let vnNorm: Vector3;
 
-            const dotp = Vector3.Dot(vp_norm, vc_norm);
+            const dotp = Vector3.Dot(vpNorm, vcNorm);
             if (dotp > smoothingThreshold) {
                 if (dotp < Epsilon - 1) {
-                    vp_norm = new Vector3(p.x, 0, p.y).subtract(new Vector3(p1.x, 0, p1.y)).normalize();
+                    vpNorm = new Vector3(p.x, 0, p.y).subtract(new Vector3(p1.x, 0, p1.y)).normalize();
                 } else {
                     // cheap average weighed by side length
-                    vp_norm = vp.add(vc).normalize();
+                    vpNorm = vp.add(vc).normalize();
                 }
             } else {
-                vp_norm = vc_norm;
+                vpNorm = vcNorm;
             }
 
             const dotn = Vector3.Dot(vn, vc);
             if (dotn > smoothingThreshold) {
                 if (dotn < Epsilon - 1) {
                     // back to back
-                    vn_norm = new Vector3(p1.x, 0, p1.y).subtract(new Vector3(p.x, 0, p.y)).normalize();
+                    vnNorm = new Vector3(p1.x, 0, p1.y).subtract(new Vector3(p.x, 0, p.y)).normalize();
                 } else {
                     // cheap average weighed by side length
-                    vn_norm = vn.add(vc).normalize();
+                    vnNorm = vn.add(vc).normalize();
                 }
             } else {
-                vn_norm = vc_norm;
+                vnNorm = vcNorm;
             }
 
             uvs.push(ulength / bounds.width, 0);
@@ -366,10 +371,10 @@ export class PolygonMeshBuilder {
             uvs.push(ulength / bounds.width, 0);
             uvs.push(ulength / bounds.width, 1);
 
-            normals.push(vp_norm.x, vp_norm.y, vp_norm.z);
-            normals.push(vp_norm.x, vp_norm.y, vp_norm.z);
-            normals.push(vn_norm.x, vn_norm.y, vn_norm.z);
-            normals.push(vn_norm.x, vn_norm.y, vn_norm.z);
+            normals.push(vpNorm.x, vpNorm.y, vpNorm.z);
+            normals.push(vpNorm.x, vpNorm.y, vpNorm.z);
+            normals.push(vnNorm.x, vnNorm.y, vnNorm.z);
+            normals.push(vnNorm.x, vnNorm.y, vnNorm.z);
 
             if (!flip) {
                 indices.push(startIndex);

@@ -1,7 +1,9 @@
-import type { GlobalState } from "../../globalState";
+/* eslint-disable github/no-then */
+/* eslint-disable @typescript-eslint/no-floating-promises */
+import { type GlobalState } from "../../globalState";
 import { NodeMaterial } from "core/Materials/Node/nodeMaterial";
-import type { Nullable } from "core/types";
-import type { Observer } from "core/Misc/observable";
+import { type Nullable } from "core/types";
+import { type Observer } from "core/Misc/observable";
 import { WebGPUEngine } from "core/Engines/webgpuEngine";
 import { Scene } from "core/scene";
 import { Vector3 } from "core/Maths/math.vector";
@@ -10,31 +12,31 @@ import { ArcRotateCamera } from "core/Cameras/arcRotateCamera";
 import { PreviewType } from "./previewType";
 import { SceneLoader } from "core/Loading/sceneLoader";
 import { TransformNode } from "core/Meshes/transformNode";
-import type { AbstractMesh } from "core/Meshes/abstractMesh";
-import type { Mesh } from "core/Meshes/mesh";
-import type { FramingBehavior } from "core/Behaviors/Cameras/framingBehavior";
+import { type AbstractMesh } from "core/Meshes/abstractMesh";
+import { type Mesh } from "core/Meshes/mesh";
+import { type FramingBehavior } from "core/Behaviors/Cameras/framingBehavior";
 import { DirectionalLight } from "core/Lights/directionalLight";
 import { LogEntry } from "../log/logComponent";
 import { PointerEventTypes } from "core/Events/pointerEvents";
 import { Color3, Color4 } from "core/Maths/math.color";
-import type { PostProcess } from "core/PostProcesses/postProcess";
+import { type PostProcess } from "core/PostProcesses/postProcess";
 import { Constants } from "core/Engines/constants";
 import { CurrentScreenBlock } from "core/Materials/Node/Blocks/Dual/currentScreenBlock";
 import { NodeMaterialModes } from "core/Materials/Node/Enums/nodeMaterialModes";
 import { ParticleSystem } from "core/Particles/particleSystem";
-import type { IParticleSystem } from "core/Particles/IParticleSystem";
+import { type IParticleSystem } from "core/Particles/IParticleSystem";
 import { ParticleHelper } from "core/Particles/particleHelper";
 import { Texture } from "core/Materials/Textures/texture";
 import { ParticleTextureBlock } from "core/Materials/Node/Blocks/Particle/particleTextureBlock";
 import { ReadFile } from "core/Misc/fileTools";
-import type { ProceduralTexture } from "core/Materials/Textures/Procedurals/proceduralTexture";
-import type { StandardMaterial } from "core/Materials/standardMaterial";
+import { type ProceduralTexture } from "core/Materials/Textures/Procedurals/proceduralTexture";
+import { type StandardMaterial } from "core/Materials/standardMaterial";
 import { CubeTexture } from "core/Materials/Textures/cubeTexture";
 import { Layer } from "core/Layers/layer";
 import { DataStorage } from "core/Misc/dataStorage";
-import type { NodeMaterialBlock } from "core/Materials/Node/nodeMaterialBlock";
+import { type NodeMaterialBlock } from "core/Materials/Node/nodeMaterialBlock";
 import { CreateTorus } from "core/Meshes/Builders/torusBuilder";
-import type { TextureBlock } from "core/Materials/Node/Blocks/Dual/textureBlock";
+import { type TextureBlock } from "core/Materials/Node/Blocks/Dual/textureBlock";
 import { FilesInput } from "core/Misc/filesInput";
 import "core/Helpers/sceneHelpers";
 import "core/Rendering/depthRendererSceneComponent";
@@ -42,11 +44,9 @@ import { ShaderLanguage } from "core/Materials/shaderLanguage";
 import { Engine } from "core/Engines/engine";
 import { Animation } from "core/Animations/animation";
 import { RenderTargetTexture } from "core/Materials/Textures/renderTargetTexture";
-const dontSerializeTextureContent = true;
+import { SceneLoaderFlags } from "core/Loading/sceneLoaderFlags";
+const DontSerializeTextureContent = true;
 
-/**
- *
- */
 export class PreviewManager {
     private _nodeMaterial: NodeMaterial;
     private _onBuildObserver: Nullable<Observer<NodeMaterial>>;
@@ -79,7 +79,7 @@ export class PreviewManager {
 
         let fullSerialization = false;
 
-        if (dontSerializeTextureContent) {
+        if (DontSerializeTextureContent) {
             const textureBlocks = nodeMaterial.getAllTextureBlocks();
             for (const block of textureBlocks) {
                 const texture = block.texture;
@@ -102,7 +102,7 @@ export class PreviewManager {
 
         const bufferSerializationState = Texture.SerializeBuffers;
 
-        if (dontSerializeTextureContent) {
+        if (DontSerializeTextureContent) {
             Texture.SerializeBuffers = fullSerialization;
             Texture._SerializeInternalTextureUniqueId = true;
         }
@@ -169,7 +169,7 @@ export class PreviewManager {
     public async _initAsync(targetCanvas: HTMLCanvasElement) {
         if (this._nodeMaterial.shaderLanguage === ShaderLanguage.WGSL) {
             this._engine = new WebGPUEngine(targetCanvas, { enableAllFeatures: true });
-            await (this._engine as WebGPUEngine).initAsync();
+            await this._engine.initAsync();
         } else {
             this._engine = new Engine(targetCanvas);
         }
@@ -461,7 +461,7 @@ export class PreviewManager {
                 this._particleSystem = null;
             }
 
-            SceneLoader.ShowLoadingScreen = false;
+            SceneLoaderFlags.ShowLoadingScreen = false;
 
             this._globalState.onIsLoadingChanged.notifyObservers(true);
 
@@ -649,8 +649,8 @@ export class PreviewManager {
         });
     }
 
-    private _forceCompilationAsync(material: NodeMaterial, mesh: AbstractMesh): Promise<void> {
-        return material.forceCompilationAsync(mesh);
+    private async _forceCompilationAsync(material: NodeMaterial, mesh: AbstractMesh): Promise<void> {
+        return await material.forceCompilationAsync(mesh);
     }
 
     private _updatePreview() {
@@ -680,13 +680,16 @@ export class PreviewManager {
                     this._globalState.onIsLoadingChanged.notifyObservers(false);
 
                     this._postprocess = tempMaterial.createPostProcess(this._camera, 1.0, Constants.TEXTURE_NEAREST_SAMPLINGMODE, this._engine);
-
-                    const currentScreen = tempMaterial.getBlockByPredicate((block) => block instanceof CurrentScreenBlock);
-                    if (currentScreen && this._postprocess) {
-                        this._postprocess.externalTextureSamplerBinding = true;
-                        this._postprocess.onApplyObservable.add((effect) => {
-                            effect.setTexture("textureSampler", (currentScreen as CurrentScreenBlock).texture);
-                        });
+                    if (this._postprocess) {
+                        for (const block of tempMaterial.getTextureBlocks()) {
+                            if (!(block instanceof CurrentScreenBlock)) {
+                                return;
+                            }
+                            this._postprocess.externalTextureSamplerBinding = true;
+                            this._postprocess.onApplyObservable.add((effect) => {
+                                effect.setTexture(block.samplerName, block.texture);
+                            });
+                        }
                     }
 
                     if (this._material) {
@@ -740,9 +743,9 @@ export class PreviewManager {
 
                 default: {
                     if (this._meshes && this._meshes.length) {
-                        const tasks = this._meshes.map((m) => {
+                        const tasks = this._meshes.map(async (m) => {
                             m.hasVertexAlpha = false;
-                            return this._forceCompilationAsync(tempMaterial, m);
+                            return await this._forceCompilationAsync(tempMaterial, m);
                         });
 
                         Promise.all(tasks)

@@ -1,7 +1,9 @@
+/* eslint-disable @typescript-eslint/naming-convention */
 import { ErrorCodes, RuntimeError } from "core/Misc/error";
+import { Logger } from "core/Misc/logger";
 import { Constants } from "../constants";
-import type { INative } from "./nativeInterfaces";
-import { VertexBuffer } from "core/Buffers/buffer";
+import { type INative } from "./nativeInterfaces";
+import { VertexBuffer } from "core/Buffers/buffer.pure";
 
 declare const _native: INative;
 
@@ -32,6 +34,32 @@ export function getNativeTextureFormat(format: number, type: number): number {
             return _native.Engine.TEXTURE_FORMAT_BC1;
         case Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_4x4:
             return _native.Engine.TEXTURE_FORMAT_ASTC4x4;
+        case Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_5x4:
+            return _native.Engine.TEXTURE_FORMAT_ASTC5x4;
+        case Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_5x5:
+            return _native.Engine.TEXTURE_FORMAT_ASTC5x5;
+        case Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_6x5:
+            return _native.Engine.TEXTURE_FORMAT_ASTC6x5;
+        case Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_6x6:
+            return _native.Engine.TEXTURE_FORMAT_ASTC6x6;
+        case Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_8x5:
+            return _native.Engine.TEXTURE_FORMAT_ASTC8x5;
+        case Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_8x6:
+            return _native.Engine.TEXTURE_FORMAT_ASTC8x6;
+        case Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_8x8:
+            return _native.Engine.TEXTURE_FORMAT_ASTC8x8;
+        case Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_10x5:
+            return _native.Engine.TEXTURE_FORMAT_ASTC10x5;
+        case Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_10x6:
+            return _native.Engine.TEXTURE_FORMAT_ASTC10x6;
+        case Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_10x8:
+            return _native.Engine.TEXTURE_FORMAT_ASTC10x8;
+        case Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_10x10:
+            return _native.Engine.TEXTURE_FORMAT_ASTC10x10;
+        case Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_12x10:
+            return _native.Engine.TEXTURE_FORMAT_ASTC12x10;
+        case Constants.TEXTUREFORMAT_COMPRESSED_RGBA_ASTC_12x12:
+            return _native.Engine.TEXTURE_FORMAT_ASTC12x12;
         case Constants.TEXTUREFORMAT_COMPRESSED_RGB_ETC1_WEBGL:
             return _native.Engine.TEXTURE_FORMAT_ETC1;
         case Constants.TEXTUREFORMAT_COMPRESSED_RGB8_ETC2:
@@ -52,6 +80,15 @@ export function getNativeTextureFormat(format: number, type: number): number {
             }
             break;
         }
+
+        case Constants.TEXTUREFORMAT_RGBA_INTEGER: {
+            switch (type) {
+                case Constants.TEXTURETYPE_UNSIGNED_INTEGER:
+                    return _native.Engine.TEXTURE_FORMAT_RGBA32U;
+            }
+            break;
+        }
+
         case Constants.TEXTUREFORMAT_RGBA: {
             switch (type) {
                 case Constants.TEXTURETYPE_UNSIGNED_BYTE:
@@ -263,8 +300,25 @@ export function getNativeStencilDepthPass(opPass: number): number {
     }
 }
 
+const _warnedUnsupportedAlphaModes = new Set<number>();
+
+// Some alpha modes were introduced alongside newer Babylon Native features. When running against an older
+// native binary the corresponding _native.Engine constant is undefined; warn once and use a supported fallback.
+function _getFallbackAlphaMode(mode: number, unsupportedName: string, fallback = _native.Engine.ALPHA_ONEONE, fallbackName = "ALPHA_ONEONE"): number {
+    if (!_warnedUnsupportedAlphaModes.has(mode)) {
+        _warnedUnsupportedAlphaModes.add(mode);
+        Logger.Warn(`Alpha mode ${unsupportedName} is not supported by this version of Babylon Native; falling back to ${fallbackName}.`);
+    }
+    return fallback;
+}
+
 export function getNativeAlphaMode(mode: number): number {
     switch (mode) {
+        // AbstractEngine initializes/resets _alphaMode to -1 as an "unset" sentinel (see
+        // abstractEngine.pure.ts). WebGL/WebGPU tolerate restoring that sentinel via setAlphaMode(-1)
+        // (e.g. OutlineRenderer._afterRenderingMesh saving/restoring getAlphaMode()); treat it as
+        // ALPHA_DISABLE here so the native path doesn't throw on the transient reset value.
+        case -1:
         case Constants.ALPHA_DISABLE:
             return _native.Engine.ALPHA_DISABLE;
         case Constants.ALPHA_ADD:
@@ -279,6 +333,10 @@ export function getNativeAlphaMode(mode: number): number {
             return _native.Engine.ALPHA_MAXIMIZED;
         case Constants.ALPHA_ONEONE:
             return _native.Engine.ALPHA_ONEONE;
+        case Constants.ALPHA_ONEONE_ONEONE:
+            return _native.Engine.ALPHA_ONEONE_ONEONE ?? _getFallbackAlphaMode(mode, "ALPHA_ONEONE_ONEONE");
+        case Constants.ALPHA_LAYER_ACCUMULATE:
+            return _native.Engine.ALPHA_LAYER_ACCUMULATE ?? _getFallbackAlphaMode(mode, "ALPHA_LAYER_ACCUMULATE");
         case Constants.ALPHA_PREMULTIPLIED:
             return _native.Engine.ALPHA_PREMULTIPLIED;
         case Constants.ALPHA_PREMULTIPLIED_PORTERDUFF:
@@ -287,6 +345,8 @@ export function getNativeAlphaMode(mode: number): number {
             return _native.Engine.ALPHA_INTERPOLATE;
         case Constants.ALPHA_SCREENMODE:
             return _native.Engine.ALPHA_SCREENMODE;
+        case Constants.ALPHA_REPLACE_COLOR:
+            return _native.Engine.ALPHA_REPLACE_COLOR ?? _getFallbackAlphaMode(mode, "ALPHA_REPLACE_COLOR", _native.Engine.ALPHA_COMBINE, "ALPHA_COMBINE");
         default:
             throw new Error(`Unsupported alpha mode: ${mode}.`);
     }
@@ -304,6 +364,9 @@ export function getNativeAttribType(type: number): number {
             return _native.Engine.ATTRIB_TYPE_UINT16;
         case VertexBuffer.FLOAT:
             return _native.Engine.ATTRIB_TYPE_FLOAT;
+        // HALF_FLOAT (as well as INT and UNSIGNED_INT) has no equivalent in the native bindings, which only
+        // expose ATTRIB_TYPE_INT8/UINT8/INT16/UINT16/FLOAT. Those vertex attribute types are therefore
+        // WebGL/WebGPU only and intentionally fall through to the throw below on the Babylon Native engine.
         default:
             throw new Error(`Unsupported attribute type: ${type}.`);
     }

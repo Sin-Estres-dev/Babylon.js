@@ -1,10 +1,14 @@
-import type { FlowGraphBlock } from "../flowGraphBlock";
+import { type FlowGraphBlock } from "../flowGraphBlock";
 import { FlowGraphBlockNames } from "./flowGraphBlockNames";
 
 /**
  * Any external module that wishes to add a new block to the flow graph can add to this object using the helper function.
  */
-const customBlocks: Record<string, () => Promise<typeof FlowGraphBlock>> = {};
+const CustomBlocks: Record<string, () => Promise<typeof FlowGraphBlock>> = {};
+/**
+ * Reverse lookup: short block name → full "module/blockName" key, for O(1) fallback.
+ */
+const ShortNameToFullKey: Record<string, string> = {};
 
 /**
  * If you want to add a new block to the block factory, you should use this function.
@@ -13,8 +17,11 @@ const customBlocks: Record<string, () => Promise<typeof FlowGraphBlock>> = {};
  * @param blockName the name of the block. This should be unique.
  * @param factory an async factory function to generate the block
  */
+// eslint-disable-next-line @typescript-eslint/naming-convention
 export function addToBlockFactory(module: string, blockName: string, factory: () => Promise<typeof FlowGraphBlock>): void {
-    customBlocks[`${module}/${blockName}`] = factory;
+    const fullKey = `${module}/${blockName}`;
+    CustomBlocks[fullKey] = factory;
+    ShortNameToFullKey[blockName] = fullKey;
 }
 
 /**
@@ -22,6 +29,7 @@ export function addToBlockFactory(module: string, blockName: string, factory: ()
  * @param blockName the block name to initialize. If the block comes from an external module, the name should be in the format "module/blockName"
  * @returns an async factory function that will return the block class when called.
  */
+// eslint-disable-next-line @typescript-eslint/naming-convention
 export function blockFactory(blockName: FlowGraphBlockNames | string): () => Promise<typeof FlowGraphBlock> {
     switch (blockName) {
         case FlowGraphBlockNames.PlayAnimation:
@@ -40,12 +48,16 @@ export function blockFactory(blockName: FlowGraphBlockNames | string): () => Pro
             return async () => (await import("./Event/flowGraphSendCustomEventBlock")).FlowGraphSendCustomEventBlock;
         case FlowGraphBlockNames.ReceiveCustomEvent:
             return async () => (await import("./Event/flowGraphReceiveCustomEventBlock")).FlowGraphReceiveCustomEventBlock;
+        case FlowGraphBlockNames.StopEventPropagation:
+            return async () => (await import("./Event/flowGraphStopEventPropagationBlock")).FlowGraphStopEventPropagationBlock;
         case FlowGraphBlockNames.MeshPickEvent:
             return async () => (await import("./Event/flowGraphMeshPickEventBlock")).FlowGraphMeshPickEventBlock;
         case FlowGraphBlockNames.E:
             return async () => (await import("./Data/Math/flowGraphMathBlocks")).FlowGraphEBlock;
         case FlowGraphBlockNames.PI:
             return async () => (await import("./Data/Math/flowGraphMathBlocks")).FlowGraphPiBlock;
+        case FlowGraphBlockNames.Tau:
+            return async () => (await import("./Data/Math/flowGraphMathBlocks")).FlowGraphTauBlock;
         case FlowGraphBlockNames.Inf:
             return async () => (await import("./Data/Math/flowGraphMathBlocks")).FlowGraphInfBlock;
         case FlowGraphBlockNames.NaN:
@@ -88,6 +100,14 @@ export function blockFactory(blockName: FlowGraphBlockNames | string): () => Pro
             return async () => (await import("./Data/Math/flowGraphMathBlocks")).FlowGraphSaturateBlock;
         case FlowGraphBlockNames.MathInterpolation:
             return async () => (await import("./Data/Math/flowGraphMathBlocks")).FlowGraphMathInterpolationBlock;
+        case FlowGraphBlockNames.MathSlerp:
+            return async () => (await import("./Data/Math/flowGraphMathBlocks")).FlowGraphMathSlerpBlock;
+        case FlowGraphBlockNames.SmoothStep:
+            return async () => (await import("./Data/Math/flowGraphMathBlocks")).FlowGraphMathSmoothStepBlock;
+        case FlowGraphBlockNames.RGBToOkLCh:
+            return async () => (await import("./Data/Math/flowGraphMathBlocks")).FlowGraphRGBToOkLChBlock;
+        case FlowGraphBlockNames.RGBFromOkLCh:
+            return async () => (await import("./Data/Math/flowGraphMathBlocks")).FlowGraphRGBFromOkLChBlock;
         case FlowGraphBlockNames.Equality:
             return async () => (await import("./Data/Math/flowGraphMathBlocks")).FlowGraphEqualityBlock;
         case FlowGraphBlockNames.LessThan:
@@ -240,6 +260,10 @@ export function blockFactory(blockName: FlowGraphBlockNames | string): () => Pro
             return async () => (await import("./Data/Math/flowGraphMathCombineExtractBlocks")).FlowGraphCombineVector4Block;
         case FlowGraphBlockNames.CombineMatrix:
             return async () => (await import("./Data/Math/flowGraphMathCombineExtractBlocks")).FlowGraphCombineMatrixBlock;
+        case FlowGraphBlockNames.CombineMatrix2D:
+            return async () => (await import("./Data/Math/flowGraphMathCombineExtractBlocks")).FlowGraphCombineMatrix2DBlock;
+        case FlowGraphBlockNames.CombineMatrix3D:
+            return async () => (await import("./Data/Math/flowGraphMathCombineExtractBlocks")).FlowGraphCombineMatrix3DBlock;
         case FlowGraphBlockNames.ExtractVector2:
             return async () => (await import("./Data/Math/flowGraphMathCombineExtractBlocks")).FlowGraphExtractVector2Block;
         case FlowGraphBlockNames.ExtractVector3:
@@ -248,10 +272,30 @@ export function blockFactory(blockName: FlowGraphBlockNames | string): () => Pro
             return async () => (await import("./Data/Math/flowGraphMathCombineExtractBlocks")).FlowGraphExtractVector4Block;
         case FlowGraphBlockNames.ExtractMatrix:
             return async () => (await import("./Data/Math/flowGraphMathCombineExtractBlocks")).FlowGraphExtractMatrixBlock;
+        case FlowGraphBlockNames.ExtractMatrix2D:
+            return async () => (await import("./Data/Math/flowGraphMathCombineExtractBlocks")).FlowGraphExtractMatrix2DBlock;
+        case FlowGraphBlockNames.ExtractMatrix3D:
+            return async () => (await import("./Data/Math/flowGraphMathCombineExtractBlocks")).FlowGraphExtractMatrix3DBlock;
         case FlowGraphBlockNames.TransformVector:
             return async () => (await import("./Data/Math/flowGraphVectorMathBlocks")).FlowGraphTransformBlock;
         case FlowGraphBlockNames.TransformCoordinates:
             return async () => (await import("./Data/Math/flowGraphVectorMathBlocks")).FlowGraphTransformCoordinatesBlock;
+        case FlowGraphBlockNames.Conjugate:
+            return async () => (await import("./Data/Math/flowGraphVectorMathBlocks")).FlowGraphConjugateBlock;
+        case FlowGraphBlockNames.AngleBetween:
+            return async () => (await import("./Data/Math/flowGraphVectorMathBlocks")).FlowGraphAngleBetweenBlock;
+        case FlowGraphBlockNames.QuaternionFromAxisAngle:
+            return async () => (await import("./Data/Math/flowGraphVectorMathBlocks")).FlowGraphQuaternionFromAxisAngleBlock;
+        case FlowGraphBlockNames.AxisAngleFromQuaternion:
+            return async () => (await import("./Data/Math/flowGraphVectorMathBlocks")).FlowGraphAxisAngleFromQuaternionBlock;
+        case FlowGraphBlockNames.QuaternionFromDirections:
+            return async () => (await import("./Data/Math/flowGraphVectorMathBlocks")).FlowGraphQuaternionFromDirectionsBlock;
+        case FlowGraphBlockNames.QuaternionFromUpForward:
+            return async () => (await import("./Data/Math/flowGraphVectorMathBlocks")).FlowGraphQuaternionFromUpForwardBlock;
+        case FlowGraphBlockNames.QuaternionFromAngles:
+            return async () => (await import("./Data/Math/flowGraphVectorMathBlocks")).FlowGraphQuaternionFromAnglesBlock;
+        case FlowGraphBlockNames.VectorSlerp:
+            return async () => (await import("./Data/Math/flowGraphVectorMathBlocks")).FlowGraphVectorSlerpBlock;
         case FlowGraphBlockNames.MatrixDecompose:
             return async () => (await import("./Data/Math/flowGraphMatrixMathBlocks")).FlowGraphMatrixDecomposeBlock;
         case FlowGraphBlockNames.MatrixCompose:
@@ -276,6 +320,19 @@ export function blockFactory(blockName: FlowGraphBlockNames | string): () => Pro
             return async () => (await import("./Event/flowGraphPointerOverEventBlock")).FlowGraphPointerOverEventBlock;
         case FlowGraphBlockNames.PointerOutEvent:
             return async () => (await import("./Event/flowGraphPointerOutEventBlock")).FlowGraphPointerOutEventBlock;
+        case FlowGraphBlockNames.PointerDownEvent:
+            return async () => (await import("./Event/flowGraphPointerDownEventBlock")).FlowGraphPointerDownEventBlock;
+        case FlowGraphBlockNames.PointerUpEvent:
+            return async () => (await import("./Event/flowGraphPointerUpEventBlock")).FlowGraphPointerUpEventBlock;
+        case FlowGraphBlockNames.PointerMoveEvent:
+            return async () => (await import("./Event/flowGraphPointerMoveEventBlock")).FlowGraphPointerMoveEventBlock;
+        // Keyboard
+        case FlowGraphBlockNames.KeyDownEvent:
+            return async () => (await import("./Event/flowGraphKeyDownEventBlock")).FlowGraphKeyDownEventBlock;
+        case FlowGraphBlockNames.KeyUpEvent:
+            return async () => (await import("./Event/flowGraphKeyUpEventBlock")).FlowGraphKeyUpEventBlock;
+        case FlowGraphBlockNames.IsKeyPressed:
+            return async () => (await import("./Data/flowGraphIsKeyPressedBlock")).FlowGraphIsKeyPressedBlock;
         case FlowGraphBlockNames.Context:
             return async () => (await import("./Data/Utils/flowGraphContextBlock")).FlowGraphContextBlock;
         case FlowGraphBlockNames.ArrayIndex:
@@ -288,10 +345,53 @@ export function blockFactory(blockName: FlowGraphBlockNames | string): () => Pro
             return async () => (await import("./Data/Utils/flowGraphFunctionReferenceBlock")).FlowGraphFunctionReferenceBlock;
         case FlowGraphBlockNames.DataSwitch:
             return async () => (await import("./Data/flowGraphDataSwitchBlock")).FlowGraphDataSwitchBlock;
+        case FlowGraphBlockNames.DebugBlock:
+            return async () => (await import("./Data/flowGraphDebugBlock")).FlowGraphDebugBlock;
+        // Physics
+        case FlowGraphBlockNames.PhysicsCollisionEvent:
+            return async () => (await import("./Event/flowGraphPhysicsCollisionEventBlock")).FlowGraphPhysicsCollisionEventBlock;
+        case FlowGraphBlockNames.PhysicsApplyForce:
+            return async () => (await import("./Execution/Physics/flowGraphApplyForceBlock")).FlowGraphApplyForceBlock;
+        case FlowGraphBlockNames.PhysicsApplyImpulse:
+            return async () => (await import("./Execution/Physics/flowGraphApplyImpulseBlock")).FlowGraphApplyImpulseBlock;
+        case FlowGraphBlockNames.PhysicsSetLinearVelocity:
+            return async () => (await import("./Execution/Physics/flowGraphSetLinearVelocityBlock")).FlowGraphSetLinearVelocityBlock;
+        case FlowGraphBlockNames.PhysicsSetAngularVelocity:
+            return async () => (await import("./Execution/Physics/flowGraphSetAngularVelocityBlock")).FlowGraphSetAngularVelocityBlock;
+        case FlowGraphBlockNames.PhysicsSetMotionType:
+            return async () => (await import("./Execution/Physics/flowGraphSetPhysicsMotionTypeBlock")).FlowGraphSetPhysicsMotionTypeBlock;
+        case FlowGraphBlockNames.PhysicsGetLinearVelocity:
+            return async () => (await import("./Data/Physics/flowGraphGetLinearVelocityBlock")).FlowGraphGetLinearVelocityBlock;
+        case FlowGraphBlockNames.PhysicsGetAngularVelocity:
+            return async () => (await import("./Data/Physics/flowGraphGetAngularVelocityBlock")).FlowGraphGetAngularVelocityBlock;
+        case FlowGraphBlockNames.PhysicsGetMassProperties:
+            return async () => (await import("./Data/Physics/flowGraphGetPhysicsMassPropertiesBlock")).FlowGraphGetPhysicsMassPropertiesBlock;
+        // Audio
+        case FlowGraphBlockNames.AudioPlaySound:
+            return async () => (await import("./Execution/Audio/flowGraphPlaySoundBlock")).FlowGraphPlaySoundBlock;
+        case FlowGraphBlockNames.AudioStopSound:
+            return async () => (await import("./Execution/Audio/flowGraphStopSoundBlock")).FlowGraphStopSoundBlock;
+        case FlowGraphBlockNames.AudioPauseSound:
+            return async () => (await import("./Execution/Audio/flowGraphPauseSoundBlock")).FlowGraphPauseSoundBlock;
+        case FlowGraphBlockNames.AudioSetVolume:
+            return async () => (await import("./Execution/Audio/flowGraphSetSoundVolumeBlock")).FlowGraphSetSoundVolumeBlock;
+        case FlowGraphBlockNames.AudioSoundEndedEvent:
+            return async () => (await import("./Event/flowGraphSoundEndedEventBlock")).FlowGraphSoundEndedEventBlock;
+        case FlowGraphBlockNames.AudioGetVolume:
+            return async () => (await import("./Data/Audio/flowGraphGetSoundVolumeBlock")).FlowGraphGetSoundVolumeBlock;
+        case FlowGraphBlockNames.AudioIsSoundPlaying:
+            return async () => (await import("./Data/Audio/flowGraphIsSoundPlayingBlock")).FlowGraphIsSoundPlayingBlock;
         default:
             // check if the block is a custom block
-            if (customBlocks[blockName]) {
-                return customBlocks[blockName];
+            if (CustomBlocks[blockName]) {
+                return CustomBlocks[blockName];
+            }
+            // Fallback: O(1) reverse lookup by short name (e.g. "FlowGraphGLTFDataProvider" → "KHR_interactivity/FlowGraphGLTFDataProvider")
+            if (!blockName.includes("/")) {
+                const fullKey = ShortNameToFullKey[blockName];
+                if (fullKey && CustomBlocks[fullKey]) {
+                    return CustomBlocks[fullKey];
+                }
             }
             throw new Error(`Unknown block name ${blockName}`);
     }

@@ -1,10 +1,11 @@
 /* eslint-disable @typescript-eslint/naming-convention */
-import type { DeviceType } from "../../DeviceInput/InputDevices/deviceEnums";
-import type { IDeviceInputSystem } from "../../DeviceInput/inputInterfaces";
-import type { InternalTexture } from "../../Materials/Textures/internalTexture";
-import type { Nullable } from "../../types";
-import type { ICanvas, IImage, IPath2D } from "../ICanvas";
-import type { NativeData, NativeDataStream } from "./nativeDataStream";
+import { type DeviceType } from "../../DeviceInput/InputDevices/deviceEnums";
+import { type IDeviceInputSystem } from "../../DeviceInput/inputInterfaces";
+import { type InternalTexture } from "../../Materials/Textures/internalTexture";
+import { type Nullable } from "../../types";
+import { type ICanvas, type IImage, type IPath2D } from "../ICanvas";
+import { type NativeData, type NativeDataStream } from "./nativeDataStream";
+import { type Matrix } from "../../Maths/math.vector";
 
 export type NativeTexture = NativeData;
 export type NativeFramebuffer = NativeData;
@@ -23,15 +24,24 @@ export interface INativeEngine {
     dispose(): void;
 
     requestAnimationFrame(callback: () => void): void;
-    setDeviceLostCallback(callback: () => void): void;
+    /**
+     * Registers a callback fired after bgfx is (re)initialized on the graphics device, i.e. the
+     * device-restored edge. Preferred name; see BabylonNative #1722.
+     */
+    setRenderResetCallback?(callback: () => void): void;
+    /**
+     * @deprecated Use {@link setRenderResetCallback}. Kept for compatibility with older
+     * BabylonNative builds; despite the name, this fires on device restore, not loss.
+     */
+    setDeviceLostCallback?(callback: () => void): void;
 
     createVertexArray(): NativeData;
 
-    createIndexBuffer(dataBuffer: ArrayBuffer, dataByteOffset: number, dataByteLength: number, is32Bits: boolean, dynamic: boolean): NativeData;
+    createIndexBuffer(dataBuffer: ArrayBufferLike, dataByteOffset: number, dataByteLength: number, is32Bits: boolean, dynamic: boolean): NativeData;
     recordIndexBuffer(vertexArray: NativeData, indexBuffer: NativeData): void;
-    updateDynamicIndexBuffer(indexBuffer: NativeData, data: ArrayBuffer, dataByteOffset: number, dataByteLength: number, startIndex: number): void;
+    updateDynamicIndexBuffer(indexBuffer: NativeData, data: ArrayBufferLike, dataByteOffset: number, dataByteLength: number, startIndex: number): void;
 
-    createVertexBuffer(dataBuffer: ArrayBuffer, dataByteOffset: number, dataByteLength: number, dynamic: boolean): NativeData;
+    createVertexBuffer(dataBuffer: ArrayBufferLike, dataByteOffset: number, dataByteLength: number, dynamic: boolean): NativeData;
     recordVertexBuffer(
         vertexArray: NativeData,
         vertexBuffer: NativeData,
@@ -43,7 +53,7 @@ export interface INativeEngine {
         normalized: boolean,
         instanceDivisor: number
     ): void;
-    updateDynamicVertexBuffer(vertexBuffer: NativeData, dataBuffer: ArrayBuffer, dataByteOffset: number, dataByteLength: number, vertexByteOffset?: number): void;
+    updateDynamicVertexBuffer(vertexBuffer: NativeData, dataBuffer: ArrayBufferLike, dataByteOffset: number, dataByteLength: number, vertexByteOffset?: number): void;
 
     createProgram(vertexShader: string, fragmentShader: string): NativeProgram;
     createProgramAsync(vertexShader: string, fragmentShader: string, onSuccess: () => void, onError: (error: Error) => void): NativeProgram;
@@ -51,9 +61,30 @@ export interface INativeEngine {
     getAttributes(shaderProgram: NativeProgram, attributeNames: string[]): number[];
 
     createTexture(): NativeTexture;
-    initializeTexture(texture: NativeTexture, width: number, height: number, hasMips: boolean, format: number, renderTarget: boolean, srgb: boolean, samples: number): void;
+    initializeTexture(
+        texture: NativeTexture,
+        width: number,
+        height: number,
+        hasMips: boolean,
+        format: number,
+        renderTarget: boolean,
+        srgb: boolean,
+        samples: number,
+        isCube?: boolean
+    ): void;
     loadTexture(texture: NativeTexture, data: ArrayBufferView, generateMips: boolean, invertY: boolean, srgb: boolean, onSuccess: () => void, onError: () => void): void;
     loadRawTexture(texture: NativeTexture, data: ArrayBufferView, width: number, height: number, format: number, generateMips: boolean, invertY: boolean): void;
+    updateTextureData?(
+        texture: NativeTexture,
+        data: ArrayBufferView,
+        xOffset: number,
+        yOffset: number,
+        width: number,
+        height: number,
+        faceIndex: number,
+        lod: number,
+        invertY: boolean
+    ): void;
     loadRawTexture2DArray(
         texture: NativeTexture,
         data: Nullable<ArrayBufferView>,
@@ -68,6 +99,7 @@ export interface INativeEngine {
     loadCubeTextureWithMips(texture: NativeTexture, data: Array<Array<ArrayBufferView>>, invertY: boolean, srgb: boolean, onSuccess: () => void, onError: () => void): void;
     getTextureWidth(texture: NativeTexture): number;
     getTextureHeight(texture: NativeTexture): number;
+    getTextureLayerCount?(texture: NativeTexture): number;
     deleteTexture(texture: NativeTexture): void;
     readTexture(
         texture: NativeTexture,
@@ -81,11 +113,20 @@ export interface INativeEngine {
         bufferLength: number
     ): Promise<ArrayBuffer>;
 
-    createImageBitmap(data: ArrayBufferView | IImage): ImageBitmap;
+    createImageBitmap(data: ArrayBuffer | IImage): ImageBitmap;
     resizeImageBitmap(image: ImageBitmap, bufferWidth: number, bufferHeight: number): Uint8Array;
 
     createFrameBuffer(
         texture: Nullable<NativeTexture>,
+        width: number,
+        height: number,
+        generateStencilBuffer: boolean,
+        generateDepthBuffer: boolean,
+        samples: number,
+        layer?: number
+    ): NativeFramebuffer;
+    createMultiFrameBuffer?(
+        textures: NativeTexture[],
         width: number,
         height: number,
         generateStencilBuffer: boolean,
@@ -260,10 +301,13 @@ interface INativeEngineConstructor {
     readonly ALPHA_MULTIPLY: number;
     readonly ALPHA_MAXIMIZED: number;
     readonly ALPHA_ONEONE: number;
+    readonly ALPHA_ONEONE_ONEONE?: number;
+    readonly ALPHA_LAYER_ACCUMULATE?: number;
     readonly ALPHA_PREMULTIPLIED: number;
     readonly ALPHA_PREMULTIPLIED_PORTERDUFF: number;
     readonly ALPHA_INTERPOLATE: number;
     readonly ALPHA_SCREENMODE: number;
+    readonly ALPHA_REPLACE_COLOR?: number;
 
     readonly STENCIL_TEST_LESS: number;
     readonly STENCIL_TEST_LEQUAL: number;
@@ -414,14 +458,38 @@ interface INativeDataStreamConstructor {
     readonly VALIDATION_BOOLEAN: number;
 }
 
+// Note: These values need to match those in Babylon Native's NativeTracing plugin.
+export const enum NativeTraceLevel {
+    Mark = 1,
+    Log = 2,
+}
+
 /** @internal */
 export interface INative {
+    // NativeEngine plugin
     Engine: INativeEngineConstructor;
-    Camera: INativeCameraConstructor;
-    Canvas: INativeCanvasConstructor;
-    Image: INativeImageConstructor;
-    Path2D: INativePath2DConstructor;
-    XMLHttpRequest: any; // TODO: how to do this?
-    DeviceInputSystem: IDeviceInputSystemConstructor;
     NativeDataStream: INativeDataStreamConstructor;
+
+    // NativeCamera plugin
+    Camera?: INativeCameraConstructor;
+
+    // NativeCanvas plugin
+    Canvas?: INativeCanvasConstructor;
+    Image?: INativeImageConstructor;
+    Path2D?: INativePath2DConstructor;
+
+    // Native XMLHttpRequest polyfill
+    XMLHttpRequest?: typeof XMLHttpRequest;
+
+    // NativeInput plugin
+    DeviceInputSystem?: IDeviceInputSystemConstructor;
+
+    // NativeTracing plugin
+    enablePerformanceLogging?(level?: NativeTraceLevel): void;
+    disablePerformanceLogging?(): void;
+    startPerformanceCounter?(counter: string): unknown;
+    endPerformanceCounter?(counter: unknown): void;
+
+    // GaussianSplatting
+    sortSplats?(modelViewMatrix: Matrix, splatPositions: Float32Array, splatIndex: Float32Array, useRightHandedSystem: boolean): void;
 }

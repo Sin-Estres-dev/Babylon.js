@@ -1,25 +1,25 @@
 /* eslint-disable @typescript-eslint/naming-convention */
-import type { Scene } from "../scene";
-import type { Nullable } from "../types";
+import { type IDisposable, type Scene } from "../scene";
+import { type Nullable } from "../types";
 import { SceneSerializer } from "./sceneSerializer";
-import { Mesh } from "../Meshes/mesh";
+import { Mesh } from "../Meshes/mesh.pure";
 import { Light } from "../Lights/light";
-import { Camera } from "../Cameras/camera";
+import { Camera } from "../Cameras/camera.pure";
 import { Skeleton } from "../Bones/skeleton";
 import { Material } from "../Materials/material";
-import { MultiMaterial } from "../Materials/multiMaterial";
-import { TransformNode } from "../Meshes/transformNode";
-import { ParticleSystem } from "../Particles/particleSystem";
+import { MultiMaterial } from "../Materials/multiMaterial.pure";
+import { TransformNode } from "../Meshes/transformNode.pure";
+import { ParticleSystem } from "../Particles/particleSystem.pure";
 import { MorphTargetManager } from "../Morph/morphTargetManager";
 import { ShadowGenerator } from "../Lights/Shadows/shadowGenerator";
-import { PostProcess } from "../PostProcesses/postProcess";
-import { Texture } from "../Materials/Textures/texture";
+import { PostProcess } from "../PostProcesses/postProcess.pure";
+import { Texture } from "../Materials/Textures/texture.pure";
 import { SerializationHelper } from "./decorators.serialization";
 
 /**
  * Class used to record delta files between 2 scene states
  */
-export class SceneRecorder {
+export class SceneRecorder implements IDisposable {
     private _trackedScene: Nullable<Scene> = null;
     private _savedJSON: any;
 
@@ -192,6 +192,14 @@ export class SceneRecorder {
                 return;
             }
         }
+    }
+
+    /**
+     * Dispose the recorder.
+     */
+    public dispose() {
+        this._trackedScene = null;
+        this._savedJSON = null;
     }
 
     private static GetShadowGeneratorById(scene: Scene, id: string) {

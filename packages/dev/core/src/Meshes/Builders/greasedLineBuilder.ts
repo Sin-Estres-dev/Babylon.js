@@ -1,18 +1,16 @@
-import { StandardMaterial } from "./../../Materials/standardMaterial";
-import { PBRMaterial } from "../../Materials/PBR/pbrMaterial";
-import type { Nullable } from "../../types";
-import { GreasedLineMesh } from "../GreasedLine/greasedLineMesh";
-import type { Scene } from "../../scene";
+import { StandardMaterial } from "./../../Materials/standardMaterial.pure";
+import { PBRMaterial } from "../../Materials/PBR/pbrMaterial.pure";
+import { type Nullable } from "../../types";
+import { GreasedLineMesh } from "../GreasedLine/greasedLineMesh.pure";
+import { type Scene } from "../../scene";
 import { EngineStore } from "../../Engines/engineStore";
-import type { Color3 } from "../../Maths/math.color";
+import { type Color3 } from "../../Maths/math.color";
 import { GreasedLineSimpleMaterial } from "../../Materials/GreasedLine/greasedLineSimpleMaterial";
 import { GreasedLineTools } from "../../Misc/greasedLineTools";
-import type { GreasedLineMeshOptions } from "../GreasedLine/greasedLineBaseMesh";
-import { GreasedLineRibbonAutoDirectionMode, GreasedLineRibbonFacesMode, GreasedLineRibbonPointsMode } from "../GreasedLine/greasedLineBaseMesh";
-import { GreasedLineRibbonMesh } from "../GreasedLine/greasedLineRibbonMesh";
-import type { GreasedLineMaterialOptions } from "../../Materials/GreasedLine/greasedLineMaterialInterfaces";
-import { GreasedLineMeshMaterialType } from "../../Materials/GreasedLine/greasedLineMaterialInterfaces";
-import { GreasedLinePluginMaterial } from "../../Materials/GreasedLine/greasedLinePluginMaterial";
+import { type GreasedLineMeshOptions, GreasedLineRibbonAutoDirectionMode, GreasedLineRibbonFacesMode, GreasedLineRibbonPointsMode } from "../GreasedLine/greasedLineBaseMesh";
+import { GreasedLineRibbonMesh } from "../GreasedLine/greasedLineRibbonMesh.pure";
+import { type GreasedLineMaterialOptions, GreasedLineMeshMaterialType } from "../../Materials/GreasedLine/greasedLineMaterialInterfaces";
+import { GreasedLinePluginMaterial } from "../../Materials/GreasedLine/greasedLinePluginMaterial.pure";
 import { GreasedLineMaterialDefaults } from "../../Materials/GreasedLine/greasedLineMaterialDefaults";
 
 /**
@@ -80,6 +78,7 @@ export const enum GreasedLineMeshWidthDistribution {
 /**
  * Material options for GreasedLineBuilder
  */
+// eslint-disable-next-line @typescript-eslint/naming-convention
 export interface GreasedLineMaterialBuilderOptions extends GreasedLineMaterialOptions {
     /**
      * If set to true a new material will be created and a new material plugin will be attached
@@ -97,6 +96,7 @@ export interface GreasedLineMaterialBuilderOptions extends GreasedLineMaterialOp
 /**
  * Line mesh options for GreasedLineBuilder
  */
+// eslint-disable-next-line @typescript-eslint/naming-convention
 export interface GreasedLineMeshBuilderOptions extends GreasedLineMeshOptions {
     /**
      * Distribution of the widths if the width table contains fewer entries than needed. Defaults to GreasedLineMeshWidthDistribution.WIDTH_DISTRIBUTION_START
@@ -284,7 +284,7 @@ export function CreateGreasedLine(name: string, options: GreasedLineMeshBuilderO
 export function GetPointsCount(allPoints: number[][]) {
     let pointCount = 0;
     for (const points of allPoints) {
-        pointCount += (<number[]>points).length / 3;
+        pointCount += points.length / 3;
     }
     return pointCount;
 }

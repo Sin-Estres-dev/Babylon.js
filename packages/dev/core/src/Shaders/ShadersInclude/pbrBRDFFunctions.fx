@@ -1,5 +1,15 @@
 // Constants
 #define FRESNEL_MAXIMUM_ON_ROUGH 0.25
+#define BRDF_DIFFUSE_MODEL_EON 0
+#define BRDF_DIFFUSE_MODEL_BURLEY 1
+#define BRDF_DIFFUSE_MODEL_LAMBERT 2
+#define BRDF_DIFFUSE_MODEL_LEGACY 3
+#define DIELECTRIC_SPECULAR_MODEL_GLTF 0
+#define DIELECTRIC_SPECULAR_MODEL_OPENPBR 1
+#define CONDUCTOR_SPECULAR_MODEL_GLTF 0
+#define CONDUCTOR_SPECULAR_MODEL_OPENPBR 1
+
+#if !defined(PBR_VERTEX_SHADER) && !defined(OPENPBR_VERTEX_SHADER)
 
 // ______________________________________________________________________
 //
@@ -11,6 +21,67 @@
     // http://advances.realtimerendering.com/s2018/Siggraph%202018%20HDRP%20talk_with%20notes.pdf
     vec3 getEnergyConservationFactor(const vec3 specularEnvironmentR0, const vec3 environmentBrdf) {
         return 1.0 + specularEnvironmentR0 * (1.0 / environmentBrdf.y - 1.0);
+    }
+#endif
+
+#if CONDUCTOR_SPECULAR_MODEL == CONDUCTOR_SPECULAR_MODEL_OPENPBR
+    // F82 model constants
+    // cos_theta_max = 1/7 (the angle where the F82 dip peaks)
+    #define F82_COS_THETA_MAX           0.142857143
+    #define F82_ONE_MINUS_CTM_POW5      0.462664366  // (1 - 1/7)^5
+    #define F82_ONE_MINUS_CTM_POW6      0.396569457  // (1 - 1/7)^6
+    // b_denominator = cos_theta_max * (1 - cos_theta_max)^6
+    #define F82_B_DENOMINATOR_RECIP     17.6512785   // 1 / (cos_theta_max * (1-cos_theta_max)^6)
+
+    // B channel of the OpenPBR BRDF LUT stores  integral(f_GGX * VdotH * (1-VdotH)^6 * NdotL dL)
+    // scaled by BRDF_Z_SCALE to use the full [0,1] 8-bit range.
+    #define BRDF_Z_SCALE 16.0
+
+    vec3 getF82Specular(float NdotV, vec3 F0, vec3 edgeTint, float roughness) {
+        // F82 specular model for metals
+        // https://academysoftwarefoundation.github.io/OpenPBR/index.html#model/basesubstrate/metal
+        vec3 white_minus_F0 = vec3(1.0) - F0;
+        vec3 b = (F0 + white_minus_F0 * F82_ONE_MINUS_CTM_POW5) * (vec3(1.0) - edgeTint) * F82_B_DENOMINATOR_RECIP;
+        float cos_theta = max(roughness, NdotV);
+        float one_minus_cos_theta = 1.0 - cos_theta;
+        vec3 offset_from_F0 = (white_minus_F0 - b * cos_theta * one_minus_cos_theta) * pow(one_minus_cos_theta, 5.0);
+        return clamp(F0 + offset_from_F0, 0.0, 1.0);
+    }
+
+    // Compute the b coefficient (F82 dip strength) from F0 and edge tint.
+    vec3 getF82B(vec3 F0, vec3 edgeTint) {
+        return (F0 + (vec3(1.0) - F0) * F82_ONE_MINUS_CTM_POW5) * (vec3(1.0) - edgeTint) * F82_B_DENOMINATOR_RECIP;
+    }
+
+    // F82 directional albedo:  E_F82 = (F90-F0)*brdf.x + F0*brdf.y - b*brdf.z
+    vec3 getF82DirectionalAlbedo(vec3 F0, vec3 F90, vec3 b, vec3 environmentBrdf) {
+        return (F90 - F0) * environmentBrdf.x + F0 * environmentBrdf.y - b * environmentBrdf.z;
+    }
+
+    // Cosine-weighted hemisphere average of F82 Fresnel (closed form).
+    //   F_avg = 2*∫₀¹ F82(t)·t dt = F0 + (1-F0)/21 - b/126
+    //   The b/126 comes from 2·Beta(3,7) = 2·Γ(3)Γ(7)/Γ(10) = 2/252 = 1/126.
+    vec3 getF82AverageFresnel(vec3 F0, vec3 b) {
+        return F0 + (vec3(1.0) - F0) / 21.0 - b / 126.0;
+    }
+#endif
+
+#ifdef FUZZENVIRONMENTBRDF
+    vec3 getFuzzBRDFLookup(float NdotV, float perceptualRoughness) {
+        // Indexed on cos(theta) and roughness
+        vec2 UV = vec2(perceptualRoughness, NdotV);
+        
+        // We can find the scale and offset to apply to the specular value.
+        vec4 brdfLookup = texture2D(environmentFuzzBrdfSampler, UV);
+
+        const vec2 RiRange = vec2(0.0, 0.75);
+        const vec2 ARange  = vec2(0.005, 0.88);
+        const vec2 BRange  = vec2(-0.18, 0.002);
+        brdfLookup.r = mix(ARange.x,  ARange.y,  brdfLookup.r);
+        brdfLookup.g = mix(BRange.x,  BRange.y,  brdfLookup.g);
+        brdfLookup.b = mix(RiRange.x, RiRange.y, brdfLookup.b);
+
+        return brdfLookup.rgb;
     }
 #endif
 
@@ -29,14 +100,9 @@
         return brdfLookup.rgb;
     }
 
-    vec3 getReflectanceFromBRDFLookup(const vec3 specularEnvironmentR0, const vec3 specularEnvironmentR90, const float ior, const vec3 environmentBrdf) {
+    vec3 getReflectanceFromBRDFLookup(const vec3 specularEnvironmentR0, const vec3 specularEnvironmentR90, const vec3 environmentBrdf) {
         #ifdef BRDF_V_HEIGHT_CORRELATED
-            #ifdef METALLICWORKFLOW
-                // Scale the reflectance by the IOR for values less than 1.5
-                vec3 reflectance = (specularEnvironmentR90 - specularEnvironmentR0) * clamp(environmentBrdf.x * 2.0 * (ior - 1.0), 0.0, 1.0) + specularEnvironmentR0 * environmentBrdf.y;
-            #else
-                vec3 reflectance = (specularEnvironmentR90 - specularEnvironmentR0) * environmentBrdf.x + specularEnvironmentR0 * environmentBrdf.y;
-            #endif
+            vec3 reflectance = (specularEnvironmentR90 - specularEnvironmentR0) * environmentBrdf.x + specularEnvironmentR0 * environmentBrdf.y;
             // Simplification if F90 = 1 vec3 reflectance = (specularEnvironmentR90 - specularEnvironmentR0) * environmentBrdf.xxx + specularEnvironmentR0 * environmentBrdf.yyy;
         #else
             vec3 reflectance = specularEnvironmentR0 * environmentBrdf.x + specularEnvironmentR90 * environmentBrdf.y;
@@ -218,6 +284,17 @@ vec3 evalIridescence(float outsideIOR, float eta2, float cosTheta1, float thinFi
     // Second interface
     vec3 baseIOR = getIORTfromAirToSurfaceR0(clamp(baseF0, 0.0, 0.9999)); // guard against 1.0
     vec3 R1 = getR0fromIORs(baseIOR, iridescenceIOR);
+
+    // When film and substrate IORs match (R1≈0), return the first-interface Fresnel only.
+    // Without this guard two bugs produce spurious colour even when R1=0:
+    //   1. Schlick F90=1 gives R23=(1-cosTheta)^5 instead of 0.
+    //   2. clamp(R12*R23, 1e-5,...) forces r123=sqrt(1e-5) non-zero, and evalSensitivity
+    //      amplifies that into visible interference fringes.
+    float maxR1 = max(R1.r, max(R1.g, R1.b));
+    if (maxR1 < 1e-6) {
+        return max(vec3(R12), vec3(0.0));
+    }
+
     vec3 R23 = fresnelSchlickGGX(cosTheta2, R1, vec3(1.));
     vec3 phi23 = vec3(0.0);
     if (baseIOR[0] < iridescenceIOR) phi23[0] = PI;
@@ -429,6 +506,42 @@ float diffuseBRDF_Burley(float NdotL, float NdotV, float VdotH, float roughness)
     return fresnel / PI;
 }
 
+const float constant1_FON = 0.5 - 2.0 / (3.0 * PI);
+const float constant2_FON = 2.0 / 3.0 - 28.0 / (15.0 * PI);
+
+// Fujii Oren-Nayar (FON) directional albedo (approximate).
+float E_FON_approx(float mu, float roughness)
+{
+    float sigma = roughness; // FON sigma prime
+    float mucomp = 1.0 - mu;
+    float mucomp2 = mucomp * mucomp;
+    const mat2 Gcoeffs = mat2(0.0571085289, -0.332181442,
+                               0.491881867, 0.0714429953);
+    float GoverPi = dot(Gcoeffs * vec2(mucomp, mucomp2), vec2(1.0, mucomp2));
+    return (1.0 + sigma * GoverPi) / (1.0 + constant1_FON * sigma);
+}
+
+vec3 diffuseBRDF_EON(vec3 albedo, float roughness, float NdotL, float NdotV, float LdotV)
+{
+    vec3 rho = albedo;
+    float sigma = roughness;                            // FON sigma prime
+    float mu_i = NdotL;                            // input angle cos
+    float mu_o = NdotV;                            // output angle cos
+    float s = LdotV - mu_i * mu_o;    // QON s term
+    float sovertF = s > 0.0 ? s / max(mu_i, mu_o) : s; // FON s/t
+    float AF = 1.0 / (1.0 + constant1_FON * sigma);   // FON A coeff.
+    vec3 f_ss = (rho * RECIPROCAL_PI) * AF * (1.0 + sigma * sovertF); // single-scatter
+    float EFo = E_FON_approx(mu_o, sigma);      // FON wo albedo (approx)
+    float EFi = E_FON_approx(mu_i, sigma);      // FON wi albedo (approx)
+    float avgEF = AF * (1.0 + constant2_FON * sigma);  // avg. albedo
+    vec3 rho_ms = (rho * rho) * avgEF / (vec3(1.0) - rho * (1.0 - avgEF));
+    const float eps = 1.0e-7;
+    vec3 f_ms = (rho_ms * RECIPROCAL_PI) * max(eps, 1.0 - EFo) // multi-scatter lobe
+                                 * max(eps, 1.0 - EFi)
+                                 / max(eps, 1.0 - avgEF);
+    return (f_ss + f_ms);
+}
+
 #ifdef SS_TRANSLUCENCY
     // Pixar diffusion profile
     // http://graphics.pixar.com/library/ApproxBSSRDF/paper.pdf
@@ -446,3 +559,5 @@ float diffuseBRDF_Burley(float NdotL, float NdotV, float VdotH, float roughness)
         return saturate((NdotL + w) * invt2);
     }
 #endif
+
+#endif // PBR_VERTEX_SHADER

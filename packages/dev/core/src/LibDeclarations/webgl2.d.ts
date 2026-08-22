@@ -8,6 +8,19 @@ interface WebGL2RenderingContext extends WebGL2RenderingContextBase {
     RGBA32F: typeof WebGL2RenderingContext.RGBA32F;
     DEPTH24_STENCIL8: typeof WebGL2RenderingContext.DEPTH24_STENCIL8;
     COMPRESSED_SRGB8_ALPHA8_ASTC_4x4_KHR: number;
+    COMPRESSED_SRGB8_ALPHA8_ASTC_5x4_KHR: number;
+    COMPRESSED_SRGB8_ALPHA8_ASTC_5x5_KHR: number;
+    COMPRESSED_SRGB8_ALPHA8_ASTC_6x5_KHR: number;
+    COMPRESSED_SRGB8_ALPHA8_ASTC_6x6_KHR: number;
+    COMPRESSED_SRGB8_ALPHA8_ASTC_8x5_KHR: number;
+    COMPRESSED_SRGB8_ALPHA8_ASTC_8x6_KHR: number;
+    COMPRESSED_SRGB8_ALPHA8_ASTC_8x8_KHR: number;
+    COMPRESSED_SRGB8_ALPHA8_ASTC_10x5_KHR: number;
+    COMPRESSED_SRGB8_ALPHA8_ASTC_10x6_KHR: number;
+    COMPRESSED_SRGB8_ALPHA8_ASTC_10x8_KHR: number;
+    COMPRESSED_SRGB8_ALPHA8_ASTC_10x10_KHR: number;
+    COMPRESSED_SRGB8_ALPHA8_ASTC_12x10_KHR: number;
+    COMPRESSED_SRGB8_ALPHA8_ASTC_12x12_KHR: number;
     COMPRESSED_SRGB_S3TC_DXT1_EXT: number;
     COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT: number;
     COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT: number;
@@ -26,6 +39,15 @@ interface WebGL2RenderingContext extends WebGL2RenderingContextBase {
     RG16_SNORM_EXT: number;
     RGB16_SNORM_EXT: number;
     RGBA16_SNORM_EXT: number;
+
+    // OES_draw_buffers_indexed extension methods
+    blendEquationSeparateIndexed(buf: GLuint, modeRGB: GLenum, modeAlpha: GLenum): void;
+    blendEquationIndexed(buf: GLuint, mode: GLenum): void;
+    blendFuncSeparateIndexed(buf: GLuint, srcRGB: GLenum, dstRGB: GLenum, srcAlpha: GLenum, dstAlpha: GLenum): void;
+    blendFuncIndexed(buf: GLuint, src: GLenum, dst: GLenum): void;
+    colorMaskIndexed(buf: GLuint, r: GLboolean, g: GLboolean, b: GLboolean, a: GLboolean): void;
+    disableIndexed(target: GLenum, index: GLuint): void;
+    enableIndexed(target: GLenum, index: GLuint): void;
 }
 
 interface EXT_disjoint_timer_query {
@@ -45,8 +67,7 @@ interface EXT_disjoint_timer_query {
 
 interface WebGLProgram {
     __SPECTOR_rebuildProgram?:
-        | ((vertexSourceCode: string, fragmentSourceCode: string, onCompiled: (program: WebGLProgram) => void, onError: (message: string) => void) => void)
-        | null;
+        ((vertexSourceCode: string, fragmentSourceCode: string, onCompiled: (program: WebGLProgram) => void, onError: (message: string) => void) => void) | null;
 }
 
 interface WebGLUniformLocation {

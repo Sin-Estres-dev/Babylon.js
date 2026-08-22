@@ -1,14 +1,14 @@
-import type { Scene } from "../../scene";
-import type { IGreasedLineMaterial } from "../../Materials/GreasedLine/greasedLineMaterialInterfaces";
-import { GreasedLinePluginMaterial } from "../../Materials/GreasedLine/greasedLinePluginMaterial";
-import { Mesh } from "../mesh";
-import { Buffer } from "../../Buffers/buffer";
-import type { Vector3 } from "../../Maths/math.vector";
+import { type Scene } from "../../scene";
+import { type IGreasedLineMaterial } from "../../Materials/GreasedLine/greasedLineMaterialInterfaces";
+import { GreasedLinePluginMaterial } from "../../Materials/GreasedLine/greasedLinePluginMaterial.pure";
+import { Mesh } from "../mesh.pure";
+import { Buffer } from "../../Buffers/buffer.pure";
+import { type Vector3 } from "../../Maths/math.vector";
 import { VertexData } from "../mesh.vertexData";
 import { DeepCopier } from "../../Misc/deepCopier";
 import { GreasedLineSimpleMaterial, GreasedLineUseOffsetsSimpleMaterialDefine } from "../../Materials/GreasedLine/greasedLineSimpleMaterial";
-import type { AbstractEngine } from "../../Engines/abstractEngine";
-import type { FloatArray, IndicesArray } from "../../types";
+import { type AbstractEngine } from "../../Engines/abstractEngine";
+import { type FloatArray, type IndicesArray } from "../../types";
 import { GreasedLineTools } from "../../Misc/greasedLineTools";
 
 /**
@@ -89,6 +89,7 @@ export type GreasedLinePoints = Vector3[] | Vector3[][] | Float32Array | Float32
 /**
  * Options for converting the points to the internal number[][] format used by GreasedLine
  */
+// eslint-disable-next-line @typescript-eslint/naming-convention
 export interface GreasedLinePointsOptions {
     /**
      * If defined and a Float32Array is used for the points parameter,
@@ -102,6 +103,7 @@ export interface GreasedLinePointsOptions {
 /**
  * Options for creating a GreasedLineMesh
  */
+// eslint-disable-next-line @typescript-eslint/naming-convention
 export interface GreasedLineMeshOptions {
     /**
      * Points of the line.

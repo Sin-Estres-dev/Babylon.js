@@ -1,21 +1,26 @@
-import type { Nullable } from "core/types";
-import type { Observer } from "core/Misc/observable";
-import type { GraphCanvasComponent } from "./graphCanvas";
+import { type Nullable } from "core/types";
+import { type Observer } from "core/Misc/observable";
+import { type GraphCanvasComponent } from "./graphCanvas";
 import * as React from "react";
 import { NodePort } from "./nodePort";
-import type { GraphFrame } from "./graphFrame";
-import type { NodeLink } from "./nodeLink";
-import type { StateManager } from "./stateManager";
-import type { ISelectionChangedOptions } from "./interfaces/selectionChangedOptions";
-import type { IDisplayManager } from "./interfaces/displayManager";
+import { type GraphFrame } from "./graphFrame";
+import { type NodeLink } from "./nodeLink";
+import { type StateManager } from "./stateManager";
+import { type ISelectionChangedOptions } from "./interfaces/selectionChangedOptions";
+import { type IDisplayManager } from "./interfaces/displayManager";
 import { PropertyLedger } from "./propertyLedger";
 import { DisplayLedger } from "./displayLedger";
-import type { INodeData } from "./interfaces/nodeData";
-import type { IPortData } from "./interfaces/portData";
+import { type INodeData } from "./interfaces/nodeData";
+import { type IPortData } from "./interfaces/portData";
 import * as localStyles from "./graphNode.module.scss";
 import * as commonStyles from "./common.module.scss";
-import type { IEditablePropertyListOption, IEditablePropertyOption, IPropertyDescriptionForEdition } from "core/Decorators/nodeDecorator";
-import { PropertyTypeForEdition } from "core/Decorators/nodeDecorator";
+import {
+    type IEditablePropertyListOption,
+    type IEditablePropertyOption,
+    type IPropertyDescriptionForEdition,
+    GetEditableProperties,
+    PropertyTypeForEdition,
+} from "core/Decorators/nodeDecorator";
 import { ForceRebuild } from "./automaticProperties";
 import dropdownArrowIcon from "../imgs/dropdownArrowIcon_white.svg";
 import { BuildFloatUI } from "./tools";
@@ -37,6 +42,8 @@ export class GraphNode {
     private _comments: HTMLDivElement;
     private _executionTime: HTMLDivElement;
     private _selectionBorder: HTMLDivElement;
+    private _validationBadge: HTMLDivElement;
+    private _breakpointBadge: HTMLDivElement;
     private _inputPorts: NodePort[] = [];
     private _outputPorts: NodePort[] = [];
     private _links: NodeLink[] = [];
@@ -56,8 +63,14 @@ export class GraphNode {
     private _displayManager: Nullable<IDisplayManager> = null;
     private _isVisible = true;
     private _enclosingFrameId = -1;
-    private _visualPropertiesRefresh: Array<() => void> = [];
     private _lastClick = 0.0;
+
+    public _visualPropertiesRefresh: Array<() => void> = [];
+
+    /** Direct access to the execution time label element for lightweight updates */
+    public get executionTimeElement(): HTMLDivElement {
+        return this._executionTime;
+    }
 
     public addClassToVisual(className: string) {
         this._visual.classList.add(className);
@@ -65,6 +78,75 @@ export class GraphNode {
 
     public removeClassFromVisual(className: string) {
         this._visual.classList.remove(className);
+    }
+
+    /**
+     * Shows a validation badge on the node header.
+     * @param severity - "error" | "warning" | null. Pass null to hide the badge.
+     * @param tooltip - tooltip text shown on hover.
+     * @param onClick - optional callback invoked when the badge is clicked.
+     */
+    public setValidationState(severity: "error" | "warning" | null, tooltip?: string, onClick?: () => void): void {
+        if (!this._validationBadge) {
+            return;
+        }
+        this._validationBadge.classList.remove(localStyles["validationError"], localStyles["validationWarning"]);
+        if (!severity) {
+            this._validationBadge.style.display = "none";
+            this._validationBadge.title = "";
+            this._validationBadge.removeAttribute("role");
+            this._validationBadge.removeAttribute("tabindex");
+            this._validationBadge.removeAttribute("aria-label");
+            this._validationBadge.onclick = null;
+            this._validationBadge.onpointerdown = null;
+            this._validationBadge.onpointermove = null;
+            this._validationBadge.onpointerup = null;
+            this._validationBadge.onkeydown = null;
+            return;
+        }
+        this._validationBadge.style.display = "";
+        this._validationBadge.classList.add(severity === "error" ? localStyles["validationError"] : localStyles["validationWarning"]);
+        this._validationBadge.title = tooltip ?? "";
+        this._validationBadge.setAttribute("role", "button");
+        this._validationBadge.tabIndex = 0;
+        this._validationBadge.setAttribute("aria-label", severity === "error" ? "Show validation errors" : "Show validation warnings");
+        this._validationBadge.onclick = null;
+        this._validationBadge.onpointerdown = (e) => {
+            e.stopPropagation();
+        };
+        this._validationBadge.onpointermove = (e) => {
+            e.stopPropagation();
+        };
+        this._validationBadge.onpointerup = (e) => {
+            e.stopPropagation();
+            onClick?.();
+        };
+        this._validationBadge.onkeydown = (e) => {
+            if (e.key !== "Enter" && e.key !== " ") {
+                return;
+            }
+            e.preventDefault();
+            e.stopPropagation();
+            onClick?.();
+        };
+    }
+
+    /**
+     * Shows or hides a breakpoint indicator on the node.
+     * @param active - true to show the red breakpoint dot, false to hide.
+     * @param paused - true if execution is currently paused on this breakpoint.
+     */
+    public setBreakpointState(active: boolean, paused: boolean = false): void {
+        if (!this._breakpointBadge) {
+            return;
+        }
+        this._breakpointBadge.classList.remove(localStyles["breakpointActive"], localStyles["breakpointPaused"]);
+        if (!active) {
+            this._breakpointBadge.style.display = "none";
+            return;
+        }
+        this._breakpointBadge.style.display = "";
+        this._breakpointBadge.classList.add(paused ? localStyles["breakpointPaused"] : localStyles["breakpointActive"]);
     }
 
     public get isCollapsed() {
@@ -213,7 +295,11 @@ export class GraphNode {
                 if (this._displayManager && this._displayManager.onSelectionChanged) {
                     this._displayManager.onSelectionChanged(this.content, node.content, this._stateManager);
                 }
+                this._stateManager.activeNode = this;
             } else {
+                if (this._stateManager.activeNode === this) {
+                    this._stateManager.activeNode = null;
+                }
                 if (this._ownerCanvas.selectedNodes.indexOf(this) === -1) {
                     if (this.content.canBeActivated && this.content.isActive) {
                         this.content.setIsActive?.(false);
@@ -261,6 +347,22 @@ export class GraphNode {
                 frame.nodes.push(this);
             }
         });
+
+        content.onInputCountChanged = () => {
+            this._buildInputPorts(true);
+        };
+
+        content.onInputRemoved = (index: number) => {
+            this._removeInputPort(index);
+        };
+
+        content.onOutputCountChanged = () => {
+            this._buildOutputPorts(true);
+        };
+
+        content.onOutputRemoved = (index: number) => {
+            this._removeOutputPort(index);
+        };
     }
 
     public isOverlappingFrame(frame: GraphFrame) {
@@ -349,9 +451,14 @@ export class GraphNode {
 
     public refresh() {
         if (this._displayManager) {
-            this._header.innerHTML = this._displayManager.getHeaderText(this.content);
+            const headerText = this._displayManager.getHeaderText(this.content);
+            this._header.innerHTML = headerText;
+            this._header.title = headerText;
             this._displayManager.updatePreviewContent(this.content, this._content);
-            this._visual.style.background = this._displayManager.getBackgroundColor(this.content);
+            const backgroundColor = this._displayManager.getBackgroundColor(this.content);
+            if (backgroundColor) {
+                this._visual.style.background = backgroundColor;
+            }
             const additionalClass = this._displayManager.getHeaderClass(this.content);
             this._header.classList.value = localStyles.header;
             this._headerContainer.classList.value = localStyles["header-container"];
@@ -375,6 +482,7 @@ export class GraphNode {
             }
         } else {
             this._header.innerHTML = this.content.name;
+            this._header.title = this.content.name;
         }
 
         for (const refresh of this._visualPropertiesRefresh) {
@@ -637,14 +745,14 @@ export class GraphNode {
             control = PropertyLedger.DefaultControl;
         }
 
-        return React.createElement(control, { stateManager: this._stateManager, nodeData: this.content });
+        return React.createElement(control, { key: this.content.uniqueId, stateManager: this._stateManager, nodeData: this.content });
     }
 
     public _forceRebuild(source: any, propertyName: string, notifiers?: IEditablePropertyOption["notifiers"]) {
         for (const refresh of this._visualPropertiesRefresh) {
             refresh();
         }
-        ForceRebuild(source, this._stateManager, propertyName, notifiers);
+        ForceRebuild(source, this._stateManager, propertyName, notifiers, false);
     }
 
     private _isCollapsed = false;
@@ -687,6 +795,48 @@ export class GraphNode {
         this._refreshLinks();
     }
 
+    private _portUICount = 0;
+    private _buildInputPorts(addOnly = false) {
+        for (const input of this.content.inputs) {
+            if (addOnly) {
+                // Search if the port already exists
+                const existingPort = this._inputPorts.find((p) => p.portData === input);
+                if (existingPort) {
+                    continue;
+                }
+            }
+
+            if (input.directValueDefinition) {
+                this._portUICount++;
+            }
+            this._inputPorts.push(NodePort.CreatePortElement(input, this, this._inputsContainer, this._displayManager, this._stateManager));
+        }
+    }
+
+    private _removeInputPort(index: number) {
+        const port = this._inputPorts[index];
+        port.remove();
+        this._inputPorts.splice(index, 1);
+    }
+
+    private _buildOutputPorts(addOnly = false) {
+        for (const output of this.content.outputs) {
+            if (addOnly) {
+                const existingPort = this._outputPorts.find((p) => p.portData === output);
+                if (existingPort) {
+                    continue;
+                }
+            }
+            this._outputPorts.push(NodePort.CreatePortElement(output, this, this._outputsContainer, this._displayManager, this._stateManager));
+        }
+    }
+
+    private _removeOutputPort(index: number) {
+        const port = this._outputPorts[index];
+        port.remove();
+        this._outputPorts.splice(index, 1);
+    }
+
     public appendVisual(root: HTMLDivElement, owner: GraphCanvasComponent) {
         this._ownerCanvas = owner;
 
@@ -698,32 +848,32 @@ export class GraphNode {
         }
 
         // DOM
-        this._visual = root.ownerDocument!.createElement("div");
+        this._visual = root.ownerDocument.createElement("div");
         this._visual.classList.add(localStyles.visual);
 
         this._visual.addEventListener("pointerdown", (evt) => this._onDown(evt));
         this._visual.addEventListener("pointerup", (evt) => this._onUp(evt));
         this._visual.addEventListener("pointermove", (evt) => this._onMove(evt));
 
-        this._headerContainer = root.ownerDocument!.createElement("div");
+        this._headerContainer = root.ownerDocument.createElement("div");
         this._headerContainer.classList.add(localStyles["header-container"]);
         this._visual.appendChild(this._headerContainer);
 
-        this._header = root.ownerDocument!.createElement("div");
+        this._header = root.ownerDocument.createElement("div");
         this._header.classList.add(localStyles.header);
         this._headerContainer.appendChild(this._header);
 
-        this._headerIcon = root.ownerDocument!.createElement("div");
+        this._headerIcon = root.ownerDocument.createElement("div");
         this._headerIcon.classList.add(localStyles.headerIcon);
-        this._headerIconImg = root.ownerDocument!.createElement("img");
+        this._headerIconImg = root.ownerDocument.createElement("img");
         this._headerIconImg.draggable = false;
         this._headerIcon.appendChild(this._headerIconImg);
         this._headerContainer.appendChild(this._headerIcon);
 
         if (this.content.inputs.length > 1 || this.content.outputs.length > 1) {
-            this._headerCollapse = root.ownerDocument!.createElement("div");
+            this._headerCollapse = root.ownerDocument.createElement("div");
             this._headerCollapse.classList.add(localStyles.headerCollapse);
-            this._headerCollapseImg = root.ownerDocument!.createElement("img");
+            this._headerCollapseImg = root.ownerDocument.createElement("img");
             this._headerCollapseImg.src = dropdownArrowIcon;
             this._headerCollapseImg.draggable = false;
             this._headerCollapse.appendChild(this._headerCollapseImg);
@@ -741,64 +891,71 @@ export class GraphNode {
             });
         }
 
-        this._selectionBorder = root.ownerDocument!.createElement("div");
+        this._selectionBorder = root.ownerDocument.createElement("div");
         this._selectionBorder.classList.add("selection-border");
         this._visual.appendChild(this._selectionBorder);
 
-        this._connections = root.ownerDocument!.createElement("div");
+        this._connections = root.ownerDocument.createElement("div");
         this._connections.classList.add(localStyles.connections);
         this._visual.appendChild(this._connections);
 
-        this._optionsContainer = root.ownerDocument!.createElement("div");
+        this._optionsContainer = root.ownerDocument.createElement("div");
         this._optionsContainer.classList.add(localStyles.optionsContainer);
         this._connections.appendChild(this._optionsContainer);
 
-        this._inputsContainer = root.ownerDocument!.createElement("div");
+        this._inputsContainer = root.ownerDocument.createElement("div");
         this._inputsContainer.classList.add(commonStyles.inputsContainer);
         this._connections.appendChild(this._inputsContainer);
 
-        this._outputsContainer = root.ownerDocument!.createElement("div");
+        this._outputsContainer = root.ownerDocument.createElement("div");
         this._outputsContainer.classList.add(commonStyles.outputsContainer);
         this._connections.appendChild(this._outputsContainer);
 
-        this._content = root.ownerDocument!.createElement("div");
+        this._content = root.ownerDocument.createElement("div");
         this._content.classList.add(localStyles.content);
         this._visual.appendChild(this._content);
 
         root.appendChild(this._visual);
 
         // Comments
-        this._comments = root.ownerDocument!.createElement("div");
+        this._comments = root.ownerDocument.createElement("div");
         this._comments.classList.add(localStyles.comments);
 
         this._visual.appendChild(this._comments);
 
         // Execution time
-        this._executionTime = root.ownerDocument!.createElement("div");
+        this._executionTime = root.ownerDocument.createElement("div");
         this._executionTime.classList.add(localStyles.executionTime);
 
         this._visual.appendChild(this._executionTime);
 
+        // Validation badge (opt-in)
+        if (this._stateManager.enableNodeBadges) {
+            this._validationBadge = root.ownerDocument.createElement("div");
+            this._validationBadge.classList.add(localStyles.validationBadge);
+            this._validationBadge.style.display = "none";
+            this._headerContainer.appendChild(this._validationBadge);
+        }
+
+        // Breakpoint badge (opt-in)
+        if (this._stateManager.enableNodeBadges) {
+            this._breakpointBadge = root.ownerDocument.createElement("div");
+            this._breakpointBadge.classList.add(localStyles.breakpointBadge);
+            this._breakpointBadge.style.display = "none";
+            this._headerContainer.appendChild(this._breakpointBadge);
+        }
+
         // Options
-        let portUICount = 0;
-        const propStore: IPropertyDescriptionForEdition[] = (this.content.data as any)._propStore;
-        if (propStore) {
+        const propStore: IPropertyDescriptionForEdition[] = GetEditableProperties(this.content.data);
+        if (propStore.length) {
             const source = this.content.data;
 
-            const classes: string[] = [];
-
-            let proto = Object.getPrototypeOf(source);
-            while (proto && proto.getClassName) {
-                classes.push(proto.getClassName());
-                proto = Object.getPrototypeOf(proto);
-            }
-
-            for (const { propertyName, displayName, type, options, className } of propStore) {
-                if (!options || !options.embedded || classes.indexOf(className) === -1) {
+            for (const { propertyName, displayName, type, options } of propStore) {
+                if (!options || !options.embedded) {
                     continue;
                 }
 
-                const container = root.ownerDocument!.createElement("div");
+                const container = root.ownerDocument.createElement("div");
                 container.addEventListener("pointerdown", (evt) => evt.stopPropagation());
                 container.addEventListener("pointerup", (evt) => evt.stopPropagation());
                 container.addEventListener("pointermove", (evt) => evt.stopPropagation());
@@ -806,7 +963,7 @@ export class GraphNode {
                 switch (type) {
                     case PropertyTypeForEdition.Boolean: {
                         container.classList.add(localStyles.booleanContainer);
-                        const checkbox = root.ownerDocument!.createElement("input");
+                        const checkbox = root.ownerDocument.createElement("input");
                         checkbox.type = "checkbox";
                         checkbox.id = `checkbox-${GraphNode._IdGenerator++}`;
                         checkbox.checked = source[propertyName];
@@ -818,7 +975,7 @@ export class GraphNode {
                             this._forceRebuild(source, propertyName, options?.notifiers);
                         };
                         container.appendChild(checkbox);
-                        const label = root.ownerDocument!.createElement("label");
+                        const label = root.ownerDocument.createElement("label");
                         label.innerText = displayName;
                         label.htmlFor = checkbox.id;
                         container.appendChild(label);
@@ -829,7 +986,7 @@ export class GraphNode {
                         this._optionsContainer.appendChild(container);
                         BuildFloatUI(
                             container,
-                            root.ownerDocument!,
+                            root.ownerDocument,
                             displayName,
                             type === PropertyTypeForEdition.Int,
                             source,
@@ -846,23 +1003,28 @@ export class GraphNode {
                     }
                     case PropertyTypeForEdition.List: {
                         container.classList.add(localStyles.listContainer);
-                        const select = root.ownerDocument!.createElement("div");
+                        const select = root.ownerDocument.createElement("div");
                         select.classList.add(localStyles.select);
                         container.appendChild(select);
-                        const selectText = root.ownerDocument!.createElement("div");
+                        const selectText = root.ownerDocument.createElement("div");
                         selectText.classList.add(localStyles.selectText);
                         select.appendChild(selectText);
                         const items = options.options as IEditablePropertyListOption[];
 
                         this._visualPropertiesRefresh.push(() => {
-                            selectText.innerText = items[source[propertyName]].label;
+                            const currentValue = source[propertyName] as number;
+                            const matchedItem = items.find((item) => item.value === currentValue);
+                            // Back-compat fallback for index based lists
+                            const fallbackItem =
+                                matchedItem ?? (typeof currentValue === "number" && currentValue >= 0 && currentValue < items.length ? items[currentValue] : undefined);
+                            selectText.innerText = fallbackItem?.label ?? "";
                         });
-                        const selectList = root.ownerDocument!.createElement("div");
+                        const selectList = root.ownerDocument.createElement("div");
                         selectList.classList.add(localStyles.selectList);
                         selectList.classList.add(commonStyles.hidden);
                         select.appendChild(selectList);
                         for (const item of items) {
-                            const option = root.ownerDocument!.createElement("div");
+                            const option = root.ownerDocument.createElement("div");
                             option.classList.add(localStyles.option);
                             option.innerText = item.label;
                             option.onclick = () => {
@@ -891,18 +1053,13 @@ export class GraphNode {
         }
 
         // Connections
-        for (const input of this.content.inputs) {
-            if (input.directValueDefinition) {
-                portUICount++;
-            }
-            this._inputPorts.push(NodePort.CreatePortElement(input, this, this._inputsContainer, this._displayManager, this._stateManager));
-        }
+        this._buildInputPorts();
 
         for (const output of this.content.outputs) {
             this._outputPorts.push(NodePort.CreatePortElement(output, this, this._outputsContainer, this._displayManager, this._stateManager));
         }
 
-        if (this._visualPropertiesRefresh.length === 0 && portUICount === 0) {
+        if (this._visualPropertiesRefresh.length === 0 && this._portUICount === 0) {
             this._inputsContainer.classList.add(commonStyles.inputsContainerUp);
         }
 
@@ -913,13 +1070,22 @@ export class GraphNode {
         };
     }
 
-    public dispose() {
+    /**
+     * Disposes this visual graph node.
+     * @param disposeContent - Whether to dispose the underlying node content and disconnect links.
+     */
+    public dispose(disposeContent = true) {
+        if (this._stateManager.activeNode === this) {
+            this._stateManager.activeNode = null;
+        }
         if (this._displayManager && this._displayManager.onDispose) {
             this._displayManager.onDispose(this.content, this._stateManager);
         }
 
-        // notify frame observers that this node is being deleted
-        this._stateManager.onGraphNodeRemovalObservable.notifyObservers(this);
+        if (disposeContent) {
+            // notify frame observers that this node is being deleted
+            this._stateManager.onGraphNodeRemovalObservable.notifyObservers(this);
+        }
 
         if (this._onSelectionChangedObserver) {
             this._stateManager.onSelectionChangedObservable.remove(this._onSelectionChangedObserver);
@@ -955,9 +1121,11 @@ export class GraphNode {
 
         const links = this._links.slice(0);
         for (const link of links) {
-            link.dispose();
+            link.dispose(disposeContent, disposeContent);
         }
 
-        this.content.dispose();
+        if (disposeContent) {
+            this.content.dispose();
+        }
     }
 }

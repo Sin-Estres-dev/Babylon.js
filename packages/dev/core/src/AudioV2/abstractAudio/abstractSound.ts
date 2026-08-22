@@ -1,17 +1,11 @@
 import { Observable } from "../../Misc/observable";
-import type { Nullable } from "../../types";
+import { type Nullable } from "../../types";
 import { SoundState } from "../soundState";
-import { AbstractNamedAudioNode, AudioNodeType } from "./abstractAudioNode";
-import type { _AbstractSoundInstance } from "./abstractSoundInstance";
-import type { PrimaryAudioBus } from "./audioBus";
-import type { AudioEngineV2 } from "./audioEngineV2";
-import type { _AbstractAudioSubGraph } from "./subNodes/abstractAudioSubGraph";
-import type { IVolumeAudioOptions } from "./subNodes/volumeAudioSubNode";
-import { _GetVolumeAudioProperty, _GetVolumeAudioSubNode } from "./subNodes/volumeAudioSubNode";
-import type { AbstractAudioAnalyzer, IAudioAnalyzerOptions } from "./subProperties/abstractAudioAnalyzer";
-import type { AbstractSpatialAudio, ISpatialAudioOptions } from "./subProperties/abstractSpatialAudio";
-import type { AbstractStereoAudio, IStereoAudioOptions } from "./subProperties/abstractStereoAudio";
-import { _AudioAnalyzer } from "./subProperties/audioAnalyzer";
+import { AudioNodeType } from "./abstractAudioNode";
+import { type _AbstractSoundInstance } from "./abstractSoundInstance";
+import { AbstractSoundSource, type ISoundSourceOptions } from "./abstractSoundSource";
+import { type AudioEngineV2 } from "./audioEngineV2";
+import { type IVolumeAudioOptions } from "./subNodes/volumeAudioSubNode";
 
 /** @internal */
 export interface IAbstractSoundOptionsBase {
@@ -40,14 +34,7 @@ export interface IAbstractSoundPlayOptionsBase {
 /**
  * Options for creating a sound.
  */
-export interface IAbstractSoundOptions extends IAbstractSoundOptionsBase, IAbstractSoundPlayOptions, IAudioAnalyzerOptions, ISpatialAudioOptions, IStereoAudioOptions {
-    /**
-     * The output bus for the sound. Defaults to `null`.
-     * - If not set or `null`, the sound is automatically connected to the audio engine's default main bus.
-     * @see {@link AudioEngineV2.defaultMainBus}
-     */
-    outBus: Nullable<PrimaryAudioBus>;
-}
+export interface IAbstractSoundOptions extends IAbstractSoundOptionsBase, IAbstractSoundPlayOptions, ISoundSourceOptions {}
 
 /**
  * Options for playing a sound.
@@ -63,31 +50,28 @@ export interface IAbstractSoundStoredOptions extends IAbstractSoundOptionsBase, 
 /**
  * Abstract class representing a sound in the audio engine.
  */
-export abstract class AbstractSound extends AbstractNamedAudioNode {
-    private _analyzer: Nullable<AbstractAudioAnalyzer> = null;
+export abstract class AbstractSound extends AbstractSoundSource {
     private _newestInstance: Nullable<_AbstractSoundInstance> = null;
-    private _outBus: Nullable<PrimaryAudioBus> = null;
     private _privateInstances = new Set<_AbstractSoundInstance>();
     private _state: SoundState = SoundState.Stopped;
 
     protected _instances: ReadonlySet<_AbstractSoundInstance> = this._privateInstances;
     protected abstract readonly _options: IAbstractSoundStoredOptions;
-    protected abstract _subGraph: _AbstractAudioSubGraph;
 
     /**
      * Observable for when the sound stops playing.
      */
     public readonly onEndedObservable = new Observable<AbstractSound>();
 
-    protected constructor(name: string, engine: AudioEngineV2) {
-        super(name, engine, AudioNodeType.HAS_INPUTS_AND_OUTPUTS); // Inputs are for instances.
+    protected constructor(name: string, engine: AudioEngineV2, options: Partial<IAbstractSoundOptions>) {
+        super(name, engine, options, AudioNodeType.HAS_INPUTS_AND_OUTPUTS); // Inputs are for instances.
     }
 
     /**
-     * The analyzer features of the sound.
+     * The number of active instances of the sound that are currently playing.
      */
-    public get analyzer(): AbstractAudioAnalyzer {
-        return this._analyzer ?? (this._analyzer = new _AudioAnalyzer(this._subGraph));
+    public get activeInstancesCount(): number {
+        return this._instances.size;
     }
 
     /**
@@ -123,6 +107,11 @@ export abstract class AbstractSound extends AbstractNamedAudioNode {
 
     public set loop(value: boolean) {
         this._options.loop = value;
+
+        const it = this._instances.values();
+        for (let instance = it.next(); !instance.done; instance = it.next()) {
+            instance.value.loop = value;
+        }
     }
 
     /**
@@ -135,42 +124,6 @@ export abstract class AbstractSound extends AbstractNamedAudioNode {
     public set maxInstances(value: number) {
         this._options.maxInstances = value;
     }
-
-    /**
-     * The output bus for the sound. Defaults to `null`.
-     * - If not set or `null`, the sound is automatically connected to the audio engine's default main bus.
-     * @see {@link AudioEngineV2.defaultMainBus}
-     */
-    public get outBus(): Nullable<PrimaryAudioBus> {
-        return this._outBus;
-    }
-
-    public set outBus(outBus: Nullable<PrimaryAudioBus>) {
-        if (this._outBus === outBus) {
-            return;
-        }
-
-        if (this._outBus) {
-            this._outBus.onDisposeObservable.removeCallback(this._onOutBusDisposed);
-            if (!this._disconnect(this._outBus)) {
-                throw new Error("Disconnect failed");
-            }
-        }
-
-        this._outBus = outBus;
-
-        if (this._outBus) {
-            this._outBus.onDisposeObservable.add(this._onOutBusDisposed);
-            if (!this._connect(this._outBus)) {
-                throw new Error("Connect failed");
-            }
-        }
-    }
-
-    /**
-     * The spatial features of the sound.
-     */
-    public abstract spatial: AbstractSpatialAudio;
 
     /**
      * The time within the sound buffer to start playing at, in seconds. Defaults to `0`.
@@ -191,28 +144,6 @@ export abstract class AbstractSound extends AbstractNamedAudioNode {
     }
 
     /**
-     * The stereo features of the sound.
-     */
-    public abstract stereo: AbstractStereoAudio;
-
-    /**
-     * The output volume of the sound.
-     */
-    public get volume(): number {
-        return _GetVolumeAudioProperty(this._subGraph, "volume");
-    }
-
-    public set volume(value: number) {
-        // The volume subnode is created on initialization and should always exist.
-        const node = _GetVolumeAudioSubNode(this._subGraph);
-        if (!node) {
-            throw new Error("No volume subnode");
-        }
-
-        node.volume = value;
-    }
-
-    /**
      * Releases associated resources.
      */
     public override dispose(): void {
@@ -220,11 +151,7 @@ export abstract class AbstractSound extends AbstractNamedAudioNode {
 
         this.stop();
 
-        this._analyzer?.dispose();
-        this._analyzer = null;
-
         this._newestInstance = null;
-        this._outBus = null;
 
         this._privateInstances.clear();
         this.onEndedObservable.clear();
@@ -247,22 +174,25 @@ export abstract class AbstractSound extends AbstractNamedAudioNode {
         }
 
         this._state = SoundState.Paused;
+        this.engine._onSoundPlaybackStateChanged();
     }
 
     /**
      * Resumes the sound.
+     * @param options The options to use when resuming the sound. Only options explicitly set here override the paused instance's current options; unset options keep their paused values so playback continues from where it was paused.
      */
-    public resume(): void {
+    public resume(options?: Partial<IAbstractSoundPlayOptions>): void {
         if (this._state !== SoundState.Paused) {
             return;
         }
 
         const it = this._instances.values();
         for (let next = it.next(); !next.done; next = it.next()) {
-            next.value.resume();
+            next.value.resume(options);
         }
 
         this._state = SoundState.Started;
+        this.engine._onSoundPlaybackStateChanged();
     }
 
     /**
@@ -278,12 +208,14 @@ export abstract class AbstractSound extends AbstractNamedAudioNode {
         }
 
         instance.onEndedObservable.addOnce(this._onInstanceEnded);
+        instance.onStateChangedObservable.add(this._onInstanceStateChanged);
         this._privateInstances.add(instance);
         this._newestInstance = instance;
     }
 
     protected _afterPlay(instance: _AbstractSoundInstance): void {
         this._state = instance.state;
+        this.engine._onSoundPlaybackStateChanged();
     }
 
     protected _getNewestInstance(): Nullable<_AbstractSoundInstance> {
@@ -309,12 +241,11 @@ export abstract class AbstractSound extends AbstractNamedAudioNode {
 
     protected _stopExcessInstances(): void {
         if (this.maxInstances < Infinity) {
-            const numberOfInstancesToStop = Array.from(this._instances).filter((instance) => instance.state === SoundState.Started).length - this.maxInstances;
-            const it = this._instances.values();
+            const startedInstances = Array.from(this._instances).filter((instance) => instance.state === SoundState.Started);
+            const numberOfInstancesToStop = startedInstances.length - this.maxInstances;
 
             for (let i = 0; i < numberOfInstancesToStop; i++) {
-                const instance = it.next().value;
-                instance.stop();
+                startedInstances[i].stop();
             }
         }
     }
@@ -324,15 +255,20 @@ export abstract class AbstractSound extends AbstractNamedAudioNode {
             this._newestInstance = null;
         }
 
+        instance.onStateChangedObservable.removeCallback(this._onInstanceStateChanged);
         this._privateInstances.delete(instance);
 
         if (this._instances.size === 0) {
             this._state = SoundState.Stopped;
             this.onEndedObservable.notifyObservers(this);
         }
+
+        instance.dispose();
+
+        this.engine._onSoundPlaybackStateChanged();
     };
 
-    private _onOutBusDisposed = () => {
-        this._outBus = null;
+    private _onInstanceStateChanged: (instance: _AbstractSoundInstance) => void = (_instance) => {
+        this.engine._onSoundPlaybackStateChanged();
     };
 }

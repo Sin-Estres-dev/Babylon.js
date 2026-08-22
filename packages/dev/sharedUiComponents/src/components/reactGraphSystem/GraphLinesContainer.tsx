@@ -1,6 +1,5 @@
-import type { FC, PropsWithChildren } from "react";
-import type { DropTargetMonitor } from "react-dnd";
-import { useDrop } from "react-dnd";
+import { type FC, type PropsWithChildren } from "react";
+import { type DropTargetMonitor, useDrop } from "react-dnd";
 import { GraphLine, MarkerArrowId } from "./GraphLine";
 
 /**
@@ -25,6 +24,7 @@ export const GraphLinesContainer: FC<PropsWithChildren<IGraphLinesContainerProps
             return item.parentContainerId === props.id;
         },
         collect: (monitor: DropTargetMonitor) => ({
+            // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
             start: monitor.getItem() as any,
             delta: monitor.getDifferenceFromInitialOffset() as any,
         }),

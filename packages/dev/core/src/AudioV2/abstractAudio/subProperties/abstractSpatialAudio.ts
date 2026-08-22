@@ -1,7 +1,7 @@
-import { Quaternion, Vector3 } from "../../../Maths/math.vector";
-import type { Node } from "../../../node";
-import type { Nullable } from "../../../types";
-import type { SpatialAudioAttachmentType } from "../../spatialAudioAttachmentType";
+import { Quaternion, Vector3 } from "../../../Maths/math.vector.pure";
+import { type Node } from "../../../node";
+import { type Nullable } from "../../../types";
+import { type SpatialAudioAttachmentType } from "../../spatialAudioAttachmentType";
 
 export const _SpatialAudioDefaults = {
     coneInnerAngle: 6.28318530718 as number,
@@ -10,6 +10,8 @@ export const _SpatialAudioDefaults = {
     distanceModel: "linear" as DistanceModelType,
     maxDistance: 10000 as number,
     minDistance: 1 as number,
+    orientation: Vector3.Right(),
+    panningEnabled: true as boolean,
     panningModel: "equalpower" as PanningModelType,
     position: Vector3.Zero(),
     rolloffFactor: 1 as number,
@@ -77,6 +79,17 @@ export interface ISpatialAudioOptions {
      */
     spatialMinUpdateTime: number;
     /**
+     * The spatial orientation used to determine the direction of the audio source. Defaults to (0, 0, -1).
+     */
+    spatialOrientation: Vector3;
+    /**
+     * Whether to spatially pan the audio source. Defaults to `true`.
+     *
+     * When set to `false`, the source keeps distance attenuation but does not pan between the left and right channels.
+     * Sound cone attenuation is not applied while panning is disabled.
+     */
+    spatialPanningEnabled: boolean;
+    /**
      * Possible values are:
      * - `"equalpower"`: Represents the equal-power panning algorithm, generally regarded as simple and efficient.
      * - `"HRTF"`: Renders a stereo output of higher quality than `"equalpower"` — it uses a convolution with measured impulse responses from human subjects.
@@ -123,6 +136,8 @@ export function _HasSpatialAudioOptions(options: Partial<ISpatialAudioOptions>):
         options.spatialMaxDistance !== undefined ||
         options.spatialMinDistance !== undefined ||
         options.spatialMinUpdateTime !== undefined ||
+        options.spatialOrientation !== undefined ||
+        options.spatialPanningEnabled !== undefined ||
         options.spatialPanningModel !== undefined ||
         options.spatialPosition !== undefined ||
         options.spatialRolloffFactor !== undefined ||
@@ -175,6 +190,23 @@ export abstract class AbstractSpatialAudio {
     public abstract isAttached: boolean;
 
     /**
+     * The scene node this spatial audio is currently attached to, or `null` if not attached.
+     */
+    public abstract attachedNode: Nullable<Node>;
+
+    /**
+     * Whether the spatial audio is positioned using the attached scene node's bounding box (when the node is a mesh) instead of its world transform.
+     * - Only meaningful while {@link isAttached} is `true`.
+     */
+    public abstract useBoundingBox: boolean;
+
+    /**
+     * Which components (position, rotation, or both) of the attached scene node's world transform drive the spatial audio.
+     * - Only meaningful while {@link isAttached} is `true`.
+     */
+    public abstract attachmentType: SpatialAudioAttachmentType;
+
+    /**
      * The maximum distance between the audio source and the listener, after which the volume is not reduced any further. Defaults to 10000.
      * - This value is used only when the {@link distanceModel} is set to `"linear"`.
      * @see {@link distanceModel}
@@ -193,6 +225,19 @@ export abstract class AbstractSpatialAudio {
      * - The spatialization's position and rotation will not update faster than this time, but they may update slower depending on the frame rate.
      */
     public abstract minUpdateTime: number;
+
+    /**
+     * The spatial orientation used to determine the direction of the audio source. Defaults to (0, 0, -1).
+     */
+    public abstract orientation: Vector3;
+
+    /**
+     * Whether to spatially pan the audio source. Defaults to `true`.
+     *
+     * When set to `false`, the source keeps distance attenuation but does not pan between the left and right channels.
+     * Sound cone attenuation is not applied while panning is disabled.
+     */
+    public abstract panningEnabled: boolean;
 
     /**
      * The spatial panning model. Defaults to "equalpower".
@@ -216,12 +261,12 @@ export abstract class AbstractSpatialAudio {
     public abstract rolloffFactor: number;
 
     /**
-     * The spatial rotation. Defaults to (0, 0, 0).
+     * The spatial rotation used to determine the direction of the audio source. Defaults to (0, 0, 0).
      */
     public abstract rotation: Vector3;
 
     /**
-     * The spatial rotation quaternion. Defaults to (0, 0, 0, 1).
+     * The spatial rotation quaternion used to determine the direction of the audio source. Defaults to (0, 0, 0, 1).
      */
     public abstract rotationQuaternion: Quaternion;
 
@@ -248,4 +293,9 @@ export abstract class AbstractSpatialAudio {
      * This is called automatically by default and only needs to be called manually if automatic updates are disabled.
      */
     public abstract update(): void;
+
+    /**
+     * Releases associated resources.
+     */
+    public abstract dispose(): void;
 }

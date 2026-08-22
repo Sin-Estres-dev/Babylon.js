@@ -2,8 +2,8 @@
 import { Constants } from "../../Engines/constants";
 import { serialize, expandToProperty } from "../../Misc/decorators";
 import { MaterialDefines } from "../materialDefines";
-import { MaterialPluginBase } from "../materialPluginBase";
-import type { PBRBaseMaterial } from "./pbrBaseMaterial";
+import { MaterialPluginBase } from "../materialPluginBase.pure";
+import { type PBRBaseMaterial } from "./pbrBaseMaterial";
 
 /**
  * @internal
@@ -14,6 +14,10 @@ export class MaterialBRDFDefines extends MaterialDefines {
     SPHERICAL_HARMONICS = false;
     SPECULAR_GLOSSINESS_ENERGY_CONSERVATION = false;
     MIX_IBL_RADIANCE_WITH_IRRADIANCE = true;
+    LEGACY_SPECULAR_ENERGY_CONSERVATION = false;
+    BASE_DIFFUSE_MODEL = 0;
+    DIELECTRIC_SPECULAR_MODEL = 0;
+    CONDUCTOR_SPECULAR_MODEL = 0;
 }
 
 /**
@@ -53,13 +57,33 @@ export class PBRBRDFConfiguration extends MaterialPluginBase {
      */
     public static DEFAULT_MIX_IBL_RADIANCE_WITH_IRRADIANCE = true;
 
+    /**
+     * Default value for whether the legacy specular energy conservation is used.
+     */
+    public static DEFAULT_USE_LEGACY_SPECULAR_ENERGY_CONSERVATION = true;
+
+    /**
+     * Defines the default diffuse model used by the material.
+     */
+    public static DEFAULT_DIFFUSE_MODEL = Constants.MATERIAL_DIFFUSE_MODEL_E_OREN_NAYAR;
+
+    /**
+     * Defines the default dielectric specular model used by the material.
+     */
+    public static DEFAULT_DIELECTRIC_SPECULAR_MODEL: number = Constants.MATERIAL_DIELECTRIC_SPECULAR_MODEL_GLTF;
+
+    /**
+     * Defines the default conductor specular model used by the material.
+     */
+    public static DEFAULT_CONDUCTOR_SPECULAR_MODEL: number = Constants.MATERIAL_CONDUCTOR_SPECULAR_MODEL_GLTF;
+
     private _useEnergyConservation = PBRBRDFConfiguration.DEFAULT_USE_ENERGY_CONSERVATION;
     /**
      * Defines if the material uses energy conservation.
      */
     @serialize()
     @expandToProperty("_markAllSubMeshesAsMiscDirty")
-    public useEnergyConservation = PBRBRDFConfiguration.DEFAULT_USE_ENERGY_CONSERVATION;
+    public accessor useEnergyConservation = PBRBRDFConfiguration.DEFAULT_USE_ENERGY_CONSERVATION;
 
     private _useSmithVisibilityHeightCorrelated = PBRBRDFConfiguration.DEFAULT_USE_SMITH_VISIBILITY_HEIGHT_CORRELATED;
     /**
@@ -72,7 +96,7 @@ export class PBRBRDFConfiguration extends MaterialPluginBase {
      */
     @serialize()
     @expandToProperty("_markAllSubMeshesAsMiscDirty")
-    public useSmithVisibilityHeightCorrelated = PBRBRDFConfiguration.DEFAULT_USE_SMITH_VISIBILITY_HEIGHT_CORRELATED;
+    public accessor useSmithVisibilityHeightCorrelated = PBRBRDFConfiguration.DEFAULT_USE_SMITH_VISIBILITY_HEIGHT_CORRELATED;
 
     private _useSphericalHarmonics = PBRBRDFConfiguration.DEFAULT_USE_SPHERICAL_HARMONICS;
     /**
@@ -84,7 +108,7 @@ export class PBRBRDFConfiguration extends MaterialPluginBase {
      */
     @serialize()
     @expandToProperty("_markAllSubMeshesAsMiscDirty")
-    public useSphericalHarmonics = PBRBRDFConfiguration.DEFAULT_USE_SPHERICAL_HARMONICS;
+    public accessor useSphericalHarmonics = PBRBRDFConfiguration.DEFAULT_USE_SPHERICAL_HARMONICS;
 
     private _useSpecularGlossinessInputEnergyConservation = PBRBRDFConfiguration.DEFAULT_USE_SPECULAR_GLOSSINESS_INPUT_ENERGY_CONSERVATION;
     /**
@@ -95,7 +119,7 @@ export class PBRBRDFConfiguration extends MaterialPluginBase {
      */
     @serialize()
     @expandToProperty("_markAllSubMeshesAsMiscDirty")
-    public useSpecularGlossinessInputEnergyConservation = PBRBRDFConfiguration.DEFAULT_USE_SPECULAR_GLOSSINESS_INPUT_ENERGY_CONSERVATION;
+    public accessor useSpecularGlossinessInputEnergyConservation = PBRBRDFConfiguration.DEFAULT_USE_SPECULAR_GLOSSINESS_INPUT_ENERGY_CONSERVATION;
 
     private _mixIblRadianceWithIrradiance = PBRBRDFConfiguration.DEFAULT_MIX_IBL_RADIANCE_WITH_IRRADIANCE;
     /**
@@ -105,7 +129,40 @@ export class PBRBRDFConfiguration extends MaterialPluginBase {
      */
     @serialize()
     @expandToProperty("_markAllSubMeshesAsMiscDirty")
-    public mixIblRadianceWithIrradiance = PBRBRDFConfiguration.DEFAULT_MIX_IBL_RADIANCE_WITH_IRRADIANCE;
+    public accessor mixIblRadianceWithIrradiance = PBRBRDFConfiguration.DEFAULT_MIX_IBL_RADIANCE_WITH_IRRADIANCE;
+
+    private _useLegacySpecularEnergyConservation = PBRBRDFConfiguration.DEFAULT_USE_LEGACY_SPECULAR_ENERGY_CONSERVATION;
+    /**
+     * Defines if the legacy specular energy conservation is used.
+     * If activated, the specular color is multiplied with (1. - maxChannel(albedo color)).
+     */
+    @serialize()
+    @expandToProperty("_markAllSubMeshesAsMiscDirty")
+    public accessor useLegacySpecularEnergyConservation = PBRBRDFConfiguration.DEFAULT_USE_LEGACY_SPECULAR_ENERGY_CONSERVATION;
+
+    private _baseDiffuseModel: number = PBRBRDFConfiguration.DEFAULT_DIFFUSE_MODEL;
+    /**
+     * Defines the base diffuse roughness model of the material.
+     */
+    @serialize("baseDiffuseModel")
+    @expandToProperty("_markAllSubMeshesAsMiscDirty")
+    public accessor baseDiffuseModel: number = PBRBRDFConfiguration.DEFAULT_DIFFUSE_MODEL;
+
+    private _dielectricSpecularModel: number = PBRBRDFConfiguration.DEFAULT_DIELECTRIC_SPECULAR_MODEL;
+    /**
+     * The material model to use for specular lighting of dielectric materials.
+     */
+    @serialize("dielectricSpecularModel")
+    @expandToProperty("_markAllSubMeshesAsMiscDirty")
+    public accessor dielectricSpecularModel: number = PBRBRDFConfiguration.DEFAULT_DIELECTRIC_SPECULAR_MODEL;
+
+    private _conductorSpecularModel: number = PBRBRDFConfiguration.DEFAULT_CONDUCTOR_SPECULAR_MODEL;
+    /**
+     * The material model to use for specular lighting.
+     */
+    @serialize("conductorSpecularModel")
+    @expandToProperty("_markAllSubMeshesAsMiscDirty")
+    public accessor conductorSpecularModel: number = PBRBRDFConfiguration.DEFAULT_CONDUCTOR_SPECULAR_MODEL;
 
     /** @internal */
     private _internalMarkAllSubMeshesAsMiscDirty: () => void;
@@ -130,12 +187,20 @@ export class PBRBRDFConfiguration extends MaterialPluginBase {
         this._enable(true);
     }
 
+    /**
+     * Updates the material defines for BRDF settings.
+     * @param defines defines the material defines to update
+     */
     public override prepareDefines(defines: MaterialBRDFDefines): void {
         defines.BRDF_V_HEIGHT_CORRELATED = this._useSmithVisibilityHeightCorrelated;
         defines.MS_BRDF_ENERGY_CONSERVATION = this._useEnergyConservation && this._useSmithVisibilityHeightCorrelated;
         defines.SPHERICAL_HARMONICS = this._useSphericalHarmonics;
         defines.SPECULAR_GLOSSINESS_ENERGY_CONSERVATION = this._useSpecularGlossinessInputEnergyConservation;
-        defines.MIX_IBL_RADIANCE_WITH_IRRADIANCE = this._mixIblRadianceWithIrradiance;
+        defines.MIX_IBL_RADIANCE_WITH_IRRADIANCE = this._mixIblRadianceWithIrradiance && !(this._material as PBRBaseMaterial)._disableLighting;
+        defines.LEGACY_SPECULAR_ENERGY_CONSERVATION = this._useLegacySpecularEnergyConservation;
+        defines.BASE_DIFFUSE_MODEL = this._baseDiffuseModel;
+        defines.DIELECTRIC_SPECULAR_MODEL = this._dielectricSpecularModel;
+        defines.CONDUCTOR_SPECULAR_MODEL = this._conductorSpecularModel;
     }
 
     public override getClassName(): string {

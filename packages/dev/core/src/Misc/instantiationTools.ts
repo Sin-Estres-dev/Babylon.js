@@ -9,7 +9,7 @@ export class InstantiationTools {
      * Use this object to register external classes like custom textures or material
      * to allow the loaders to instantiate them
      */
-    public static RegisteredExternalClasses: { [key: string]: Object } = {};
+    public static RegisteredExternalClasses: { [key: string]: object } = {};
 
     /**
      * Tries to instantiate a new object from a given class name
@@ -30,7 +30,7 @@ export class InstantiationTools {
 
         const arr = className.split(".");
 
-        let fn: any = window || this;
+        let fn: any = typeof window !== "undefined" ? window : typeof globalThis !== "undefined" ? globalThis : this;
         for (let i = 0, len = arr.length; i < len; i++) {
             fn = fn[arr[i]];
         }

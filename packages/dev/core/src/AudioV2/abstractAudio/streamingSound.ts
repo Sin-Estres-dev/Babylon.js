@@ -1,8 +1,7 @@
 import { SoundState } from "../soundState";
-import type { IAbstractSoundOptions, IAbstractSoundPlayOptions, IAbstractSoundStoredOptions } from "./abstractSound";
-import { AbstractSound } from "./abstractSound";
-import type { AudioEngineV2 } from "./audioEngineV2";
-import type { _StreamingSoundInstance } from "./streamingSoundInstance";
+import { type IAbstractSoundOptions, type IAbstractSoundPlayOptions, type IAbstractSoundStoredOptions, AbstractSound } from "./abstractSound";
+import { type AudioEngineV2 } from "./audioEngineV2";
+import { type _StreamingSoundInstance } from "./streamingSoundInstance";
 
 /** @internal */
 export interface IStreamingSoundOptionsBase {
@@ -46,8 +45,8 @@ export abstract class StreamingSound extends AbstractSound {
 
     protected abstract override readonly _options: IStreamingSoundStoredOptions;
 
-    protected constructor(name: string, engine: AudioEngineV2) {
-        super(name, engine);
+    protected constructor(name: string, engine: AudioEngineV2, options: Partial<IStreamingSoundOptions>) {
+        super(name, engine, options);
     }
 
     /**
@@ -68,6 +67,7 @@ export abstract class StreamingSound extends AbstractSound {
      * Preloads an instance of the sound.
      * @returns A promise that resolves when the instance is preloaded.
      */
+    // eslint-disable-next-line @typescript-eslint/promise-function-async, no-restricted-syntax
     public preloadInstanceAsync(): Promise<void> {
         const instance = this._createInstance();
 
@@ -83,10 +83,11 @@ export abstract class StreamingSound extends AbstractSound {
      */
     public async preloadInstancesAsync(count: number): Promise<void> {
         for (let i = 0; i < count; i++) {
+            // eslint-disable-next-line @typescript-eslint/no-floating-promises
             this.preloadInstanceAsync();
         }
 
-        await Promise.all(this._preloadedInstances.map((instance) => instance.preloadedPromise));
+        await Promise.all(this._preloadedInstances.map(async (instance) => await instance.preloadedPromise));
     }
 
     /**
@@ -96,7 +97,7 @@ export abstract class StreamingSound extends AbstractSound {
      */
     public play(options: Partial<IStreamingSoundPlayOptions> = {}): void {
         if (this.state === SoundState.Paused) {
-            this.resume();
+            this.resume(options);
             return;
         }
 
@@ -125,6 +126,15 @@ export abstract class StreamingSound extends AbstractSound {
         this._beforePlay(instance);
         instance.play(options);
         this._afterPlay(instance);
+    }
+
+    /**
+     * Resumes the sound.
+     * - Only options explicitly set here override the paused instance's current options; unset options keep their paused values so playback continues from where it was paused.
+     * @param options The options to use when resuming the sound.
+     */
+    public override resume(options?: Partial<IStreamingSoundPlayOptions>): void {
+        super.resume(options);
     }
 
     /**

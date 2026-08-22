@@ -1,23 +1,23 @@
 import { Observable } from "../../Misc/observable";
-import type { Nullable } from "../../types";
-import { Mesh } from "../mesh";
-import type { VertexData } from "../mesh.vertexData";
-import type { Scene } from "../../scene";
-import { GeometryOutputBlock } from "./Blocks/geometryOutputBlock";
-import type { NodeGeometryBlock } from "./nodeGeometryBlock";
+import { type Nullable } from "../../types";
+import { Mesh } from "../mesh.pure";
+import { type VertexData } from "../mesh.vertexData";
+import { type Scene } from "../../scene";
+import { GeometryOutputBlock } from "./Blocks/geometryOutputBlock.pure";
+import { type NodeGeometryBlock } from "./nodeGeometryBlock";
 import { NodeGeometryBuildState } from "./nodeGeometryBuildState";
 import { GetClass } from "../../Misc/typeStore";
 import { serialize } from "../../Misc/decorators";
 import { SerializationHelper } from "../../Misc/decorators.serialization";
 import { Constants } from "../../Engines/constants";
 import { WebRequest } from "../../Misc/webRequest";
-import { BoxBlock } from "./Blocks/Sources/boxBlock";
-import type { GeometryInputBlock } from "./Blocks/geometryInputBlock";
+import { BoxBlock } from "./Blocks/Sources/boxBlock.pure";
+import { type GeometryInputBlock } from "./Blocks/geometryInputBlock";
 import { PrecisionDate } from "../../Misc/precisionDate";
-import type { TeleportOutBlock } from "./Blocks/Teleport/teleportOutBlock";
-import type { TeleportInBlock } from "./Blocks/Teleport/teleportInBlock";
-import { Tools } from "../../Misc/tools";
-import type { Color4 } from "../../Maths/math.color";
+import { type TeleportOutBlock } from "./Blocks/Teleport/teleportOutBlock";
+import { type TeleportInBlock } from "./Blocks/Teleport/teleportInBlock";
+import { Tools } from "../../Misc/tools.pure";
+import { type Color4 } from "../../Maths/math.color";
 import { AbstractEngine } from "core/Engines/abstractEngine";
 
 // declare NODEGEOMETRYEDITOR namespace for compilation issue
@@ -55,14 +55,21 @@ export class NodeGeometry {
     /** Define the Url to load snippets */
     public static SnippetUrl = Constants.SnippetUrl;
 
-    // eslint-disable-next-line @typescript-eslint/naming-convention
     private BJSNODEGEOMETRYEDITOR = this._getGlobalNodeGeometryEditor();
 
     /** @returns the inspector from bundle or global */
     private _getGlobalNodeGeometryEditor(): any {
-        // UMD Global name detection from Webpack Bundle UMD Name.
+        // UMD global name detection from bundle metadata.
+        // Note: rollup-built UMD bundles do not expose the editor class
+        // directly on the namespace - it lives on `.default.NodeGeometryEditor` -
+        // so we unwrap that case before falling back to the BABYLON global.
         if (typeof NODEGEOMETRYEDITOR !== "undefined") {
-            return NODEGEOMETRYEDITOR;
+            if ((NODEGEOMETRYEDITOR as any).NodeGeometryEditor) {
+                return NODEGEOMETRYEDITOR;
+            }
+            if ((NODEGEOMETRYEDITOR as any).default?.NodeGeometryEditor) {
+                return (NODEGEOMETRYEDITOR as any).default;
+            }
         }
 
         // In case of module let's check the global emitted from the editor entry point.
@@ -196,8 +203,9 @@ export class NodeGeometry {
      * @param config Define the configuration of the editor
      * @returns a promise fulfilled when the node editor is visible
      */
-    public edit(config?: INodeGeometryEditorOptions): Promise<void> {
-        return new Promise((resolve) => {
+    // eslint-disable-next-line @typescript-eslint/naming-convention
+    public async edit(config?: INodeGeometryEditorOptions): Promise<void> {
+        return await new Promise((resolve) => {
             this.BJSNODEGEOMETRYEDITOR = this.BJSNODEGEOMETRYEDITOR || this._getGlobalNodeGeometryEditor();
             if (typeof this.BJSNODEGEOMETRYEDITOR == "undefined") {
                 const editorUrl = config && config.editorURL ? config.editorURL : NodeGeometry.EditorURL;
@@ -238,7 +246,6 @@ export class NodeGeometry {
         this._buildWasSuccessful = false;
 
         if (!this.outputBlock) {
-            // eslint-disable-next-line no-throw-literal
             throw "You must define the outputBlock property before building the geometry";
         }
         const now = PrecisionDate.Now;
@@ -254,6 +261,7 @@ export class NodeGeometry {
         }
 
         if (promises.length) {
+            // eslint-disable-next-line @typescript-eslint/no-floating-promises, github/no-then
             Promise.all(promises).then(() => {
                 this.build(verbose, updateBuildId, autoConfigure);
             });
@@ -461,7 +469,7 @@ export class NodeGeometry {
                 this.editorData.locations = locations;
             }
 
-            const blockMap: number[] = [];
+            const blockMap: { [key: number]: number } = {};
 
             for (const key in map) {
                 blockMap[key] = map[key].uniqueId;
@@ -636,7 +644,7 @@ export class NodeGeometry {
     }
 
     /**
-     * Disposes the ressources
+     * Disposes the resources
      */
     public dispose(): void {
         for (const block of this.attachedBlocks) {
@@ -682,6 +690,7 @@ export class NodeGeometry {
      * @param skipBuild defines whether to build the node geometry
      * @returns a promise that will resolve to the new node geometry
      */
+    // eslint-disable-next-line @typescript-eslint/promise-function-async, no-restricted-syntax
     public static ParseFromSnippetAsync(snippetId: string, nodeGeometry?: NodeGeometry, skipBuild: boolean = false): Promise<NodeGeometry> {
         if (snippetId === "_BLANK") {
             return Promise.resolve(NodeGeometry.CreateDefault("blank"));
@@ -708,9 +717,11 @@ export class NodeGeometry {
                             }
                             resolve(nodeGeometry);
                         } catch (err) {
+                            // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
                             reject(err);
                         }
                     } else {
+                        // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
                         reject("Unable to load the snippet " + snippetId);
                     }
                 }

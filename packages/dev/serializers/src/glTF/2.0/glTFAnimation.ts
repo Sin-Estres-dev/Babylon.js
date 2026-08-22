@@ -1,22 +1,31 @@
-import type { IAnimation, INode, IBufferView, IAccessor, IAnimationSampler, IAnimationChannel } from "babylonjs-gltf2interface";
-import { AnimationSamplerInterpolation, AnimationChannelTargetPath, AccessorType, AccessorComponentType } from "babylonjs-gltf2interface";
-import type { Node } from "core/node";
-import type { Nullable } from "core/types";
+import {
+    type IAnimation,
+    type INode,
+    type IBufferView,
+    type IAccessor,
+    type IAnimationSampler,
+    type IAnimationChannel,
+    AnimationSamplerInterpolation,
+    AnimationChannelTargetPath,
+    AccessorType,
+    AccessorComponentType,
+} from "babylonjs-gltf2interface";
+import { type Node } from "core/node";
+import { type Nullable } from "core/types";
 import { Vector3, Quaternion } from "core/Maths/math.vector";
 import { Tools } from "core/Misc/tools";
 import { Animation } from "core/Animations/animation";
 import { TransformNode } from "core/Meshes/transformNode";
-import type { Scene } from "core/scene";
+import { type Scene } from "core/scene";
 import { MorphTarget } from "core/Morph/morphTarget";
 import { Mesh } from "core/Meshes/mesh";
 
-import type { IAnimationKey } from "core/Animations/animationKey";
-import { AnimationKeyInterpolation } from "core/Animations/animationKey";
+import { type IAnimationKey, AnimationKeyInterpolation } from "core/Animations/animationKey";
 
 import { Camera } from "core/Cameras/camera";
 import { Light } from "core/Lights/light";
-import type { BufferManager } from "./bufferManager";
-import { GetAccessorElementCount, ConvertToRightHandedPosition, ConvertCameraRotationToGLTF, ConvertToRightHandedRotation } from "./glTFUtilities";
+import { type BufferManager } from "./bufferManager";
+import { GetAccessorElementCount, ConvertToRightHandedPosition, Rotate180Y, ConvertToRightHandedRotation } from "./glTFUtilities";
 
 /**
  * @internal
@@ -337,7 +346,7 @@ export class _GLTFAnimation {
                                 }
                             }
                         }
-                        combinedAnimation.setKeys(combinedAnimationKeys);
+                        combinedAnimation.setKeys(combinedAnimationKeys, true);
                         const animationInfo = _GLTFAnimation._DeduceAnimationInfo(combinedAnimation);
                         if (animationInfo) {
                             glTFAnimation = {
@@ -442,7 +451,7 @@ export class _GLTFAnimation {
                     } else if (target instanceof MorphTarget || (target.length === 1 && target[0] instanceof MorphTarget)) {
                         const animationInfo = _GLTFAnimation._DeduceAnimationInfo(targetAnimation.animation);
                         if (animationInfo) {
-                            const babylonMorphTarget = target instanceof MorphTarget ? (target as MorphTarget) : (target[0] as MorphTarget);
+                            const babylonMorphTarget = target instanceof MorphTarget ? target : (target[0] as MorphTarget);
                             if (babylonMorphTarget) {
                                 const babylonMorphTargetManager = babylonScene.morphTargetManagers.find((morphTargetManager) => {
                                     for (let j = 0; j < morphTargetManager.numTargets; ++j) {
@@ -516,7 +525,7 @@ export class _GLTFAnimation {
                             }
                         }
                     }
-                    combinedAnimationGroup!.setKeys(animationKeys);
+                    combinedAnimationGroup!.setKeys(animationKeys, true);
                     const animationInfo = _GLTFAnimation._DeduceAnimationInfo(combinedAnimationGroup!);
                     if (animationInfo) {
                         _GLTFAnimation._AddAnimation(
@@ -576,7 +585,7 @@ export class _GLTFAnimation {
              */
             if (morphAnimationChannels) {
                 let index = 0;
-                let currentInput: number = 0;
+                let currentInput: number;
                 const newInputs: number[] = [];
                 while (animationData.inputs.length > 0) {
                     currentInput = animationData.inputs.shift()!;
@@ -610,51 +619,32 @@ export class _GLTFAnimation {
             const outputData = new Float32Array(animationData.outputs.length * elementCount);
             animationData.outputs.forEach(function (output: number[], index: number) {
                 let outputToWrite: number[] = output;
-                if (convertToRightHanded) {
-                    switch (animationChannelTargetPath) {
-                        case AnimationChannelTargetPath.TRANSLATION:
+                switch (animationChannelTargetPath) {
+                    case AnimationChannelTargetPath.TRANSLATION:
+                        if (convertToRightHanded) {
                             Vector3.FromArrayToRef(output, 0, position);
                             ConvertToRightHandedPosition(position);
                             position.toArray(outputToWrite);
-                            break;
-                        case AnimationChannelTargetPath.ROTATION:
-                            if (output.length === 4) {
-                                Quaternion.FromArrayToRef(output, 0, rotationQuaternion);
-                            } else {
-                                outputToWrite = new Array(4); // Will need 4, not 3, for a quaternion
-                                Vector3.FromArrayToRef(output, 0, eulerVec3);
-                                Quaternion.FromEulerVectorToRef(eulerVec3, rotationQuaternion);
-                            }
+                        }
+                        break;
+                    case AnimationChannelTargetPath.ROTATION:
+                        if (output.length === 4) {
+                            Quaternion.FromArrayToRef(output, 0, rotationQuaternion);
+                        } else {
+                            outputToWrite = new Array(4); // Will need 4, not 3, for a quaternion
+                            Vector3.FromArrayToRef(output, 0, eulerVec3);
+                            Quaternion.FromEulerVectorToRef(eulerVec3, rotationQuaternion);
+                        }
 
+                        if (convertToRightHanded) {
+                            ConvertToRightHandedRotation(rotationQuaternion);
                             if (isCamera) {
-                                ConvertCameraRotationToGLTF(rotationQuaternion);
-                            } else {
-                                if (!Quaternion.IsIdentity(rotationQuaternion)) {
-                                    ConvertToRightHandedRotation(rotationQuaternion);
-                                }
+                                Rotate180Y(rotationQuaternion);
                             }
+                        }
 
-                            rotationQuaternion.toArray(outputToWrite);
-                            break;
-                    }
-                } else {
-                    switch (animationChannelTargetPath) {
-                        case AnimationChannelTargetPath.ROTATION:
-                            if (output.length === 4) {
-                                Quaternion.FromArrayToRef(output, 0, rotationQuaternion);
-                            } else {
-                                outputToWrite = new Array(4); // Will need 4, not 3, for a quaternion
-                                Vector3.FromArrayToRef(output, 0, eulerVec3);
-                                Quaternion.FromEulerVectorToRef(eulerVec3, rotationQuaternion);
-                            }
-
-                            if (isCamera) {
-                                ConvertCameraRotationToGLTF(rotationQuaternion);
-                            }
-
-                            rotationQuaternion.toArray(outputToWrite);
-                            break;
-                    }
+                        rotationQuaternion.toArray(outputToWrite);
+                        break;
                 }
                 outputData.set(outputToWrite, index * elementCount);
             });
@@ -719,16 +709,15 @@ export class _GLTFAnimation {
         let previousTime: Nullable<number> = null;
         let time: number;
         let maxUsedFrame: Nullable<number> = null;
-        let currKeyFrame: Nullable<IAnimationKey> = null;
-        let nextKeyFrame: Nullable<IAnimationKey> = null;
-        let prevKeyFrame: Nullable<IAnimationKey> = null;
-        let endFrame: Nullable<number> = null;
+        let currKeyFrame: Nullable<IAnimationKey>;
+        let nextKeyFrame: Nullable<IAnimationKey>;
+        let prevKeyFrame: Nullable<IAnimationKey>;
+        let endFrame: Nullable<number>;
         minMaxFrames.min = Tools.FloatRound(minFrame / fps);
 
         const keyFrames = animation.getKeys();
 
         for (let i = 0, length = keyFrames.length; i < length; ++i) {
-            endFrame = null;
             currKeyFrame = keyFrames[i];
 
             if (i + 1 < length) {

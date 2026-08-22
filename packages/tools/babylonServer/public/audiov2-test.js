@@ -7,6 +7,7 @@ var audioTestResult;
 var audioTestSounds = [];
 var audioTestSuspendTime = 0;
 var BABYLON;
+var errorMessage;
 
 const SilenceAudioOutput = true;
 
@@ -48,17 +49,21 @@ class AudioV2Test {
         return sourceUrl;
     }
 
-    static async AfterEachAsync() {
+    static AfterEach() {
+        audioEngine?.dispose();
+        audioEngine = null;
+        audioTestConfig = null;
+    }
+
+    static BeforeEach() {
         audioContext = null;
         audioRecorder = null;
         audioRecorderDestination = null;
-        audioTestConfig = null;
         audioTestResult = null;
         audioTestSounds.length = 0;
         audioTestSuspendTime = 0;
 
-        audioEngine?.dispose();
-        audioEngine = null;
+        errorMessage = "No error";
     }
 
     static async CreateAudioEngineAsync(contextType, duration, options = {}) {
@@ -110,29 +115,47 @@ class AudioV2Test {
     }
 
     static async CreateAbstractSoundAndOutputNodeAsync(audioNodeType, source, options = {}) {
-        const sound =
-            audioNodeType === "StaticSound" || audioNodeType === "StreamingSound"
-                ? await AudioV2Test.CreateAbstractSoundAsync(audioNodeType, source, options)
-                : await AudioV2Test.CreateAbstractSoundAsync("StaticSound", source, {});
-
+        let sound = null;
         let outputNode = null;
 
-        if (audioNodeType === "AudioBus") {
-            outputNode = await audioEngine.createBusAsync("", options);
-            sound.outBus = outputNode;
-            outputNode.outBus = audioEngine.defaultMainBus;
-        } else if (audioNodeType === "AudioEngineV2") {
-            outputNode = audioEngine;
-        } else if (audioNodeType === "MainAudioBus") {
-            outputNode = await audioEngine.createMainBusAsync("", options);
-            sound.outBus = outputNode;
-        } else if (audioNodeType === "StaticSound") {
-            outputNode = sound;
-        } else if (audioNodeType === "StreamingSound") {
-            outputNode = sound;
+        switch (audioNodeType) {
+            case "SoundSource":
+                sound = await AudioV2Test.CreateSoundSourceAsync(source, options);
+                break;
+            case "StaticSound":
+            case "StreamingSound":
+                sound = await AudioV2Test.CreateAbstractSoundAsync(audioNodeType, source, options);
+                break;
+            default:
+                sound = await AudioV2Test.CreateAbstractSoundAsync("StaticSound", source, {});
+                break;
+        }
+
+        switch (audioNodeType) {
+            case "AudioBus":
+                outputNode = await audioEngine.createBusAsync("", options);
+                sound.outBus = outputNode;
+                outputNode.outBus = audioEngine.defaultMainBus;
+                break;
+            case "AudioEngineV2":
+                outputNode = audioEngine;
+                break;
+            case "MainAudioBus":
+                outputNode = await audioEngine.createMainBusAsync("", options);
+                sound.outBus = outputNode;
+                break;
+            case "SoundSource":
+            case "StaticSound":
+            case "StreamingSound":
+                outputNode = sound;
+                break;
         }
 
         return { sound, outputNode };
+    }
+
+    static async CreateBusAsync(options = {}) {
+        return await BABYLON.CreateAudioBusAsync("", options);
     }
 
     static async CreateSoundAsync(source, options = {}) {
@@ -140,6 +163,32 @@ class AudioV2Test {
         AudioV2Test.#AddSound(sound);
 
         return sound;
+    }
+
+    static async CreateSoundSourceAsync(source, options = {}) {
+        const audioBuffer = await audioContext.decodeAudioData(await (await fetch(AudioV2Test.#ExpandSource(source))).arrayBuffer());
+        const audioNode = new AudioBufferSourceNode(audioContext, {
+            buffer: audioBuffer,
+        });
+
+        const soundSource = await BABYLON.CreateSoundSourceAsync("", audioNode, options);
+
+        let state = BABYLON.SoundState.Stopped;
+        Object.defineProperty(soundSource, "state", {
+            get: () => state,
+        });
+        soundSource.play = () => {
+            audioNode.start();
+            state = BABYLON.SoundState.Playing;
+        };
+        soundSource.stop = () => {
+            audioNode.stop();
+            state = BABYLON.SoundState.Stopped;
+        };
+
+        AudioV2Test.#AddSound(soundSource);
+
+        return soundSource;
     }
 
     static async CreateStreamingSoundAsync(source, options = {}) {
@@ -379,6 +428,11 @@ class AudioV2Test {
         });
     }
 
+    static async GetErrorMessageAsync() {
+        await AudioV2Test.GetResultAsync();
+        return errorMessage;
+    }
+
     static async WaitAsync(seconds, callback) {
         if (!audioContext) {
             throw new Error("Audio context is not initialized.");
@@ -405,5 +459,9 @@ class AudioV2Test {
         } else {
             throw new Error("Unknown audio context type.");
         }
+    }
+
+    static async WaitForParameterRampDurationAsync(callback) {
+        await AudioV2Test.WaitAsync(audioEngine.parameterRampDuration, callback);
     }
 }

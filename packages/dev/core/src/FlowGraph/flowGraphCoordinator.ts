@@ -1,11 +1,11 @@
-import type { Observer } from "core/Misc/observable";
-import { Observable } from "core/Misc/observable";
-import type { Scene } from "../scene";
+import { type EventState, type IReadonlyObservable, type Observer, Observable } from "core/Misc/observable";
+import { type Scene } from "../scene";
 import { FlowGraph } from "./flowGraph";
-import type { IPathToObjectConverter } from "../ObjectModel/objectModelInterfaces";
-import type { IObjectAccessor } from "./typeDefinitions";
-import type { IAssetContainer } from "core/IAssetContainer";
+import { type IPathToObjectConverter } from "../ObjectModel/objectModelInterfaces";
+import { type IObjectAccessor } from "./typeDefinitions";
+import { type IAssetContainer } from "core/IAssetContainer";
 import { Logger } from "core/Misc/logger";
+import { type IFlowGraphHostResolver, GetDefaultEventReferenceKey, GetDefaultEventReference } from "./flowGraphHostResolver";
 
 /**
  * Parameters used to create a flow graph engine.
@@ -15,23 +15,29 @@ export interface IFlowGraphCoordinatorConfiguration {
      * The scene that the flow graph engine belongs to.
      */
     scene: Scene;
+    /**
+     * Optional resolver letting the environment hosting the graphs decide how runtime entities are
+     * represented as opaque reference values. When omitted, a neutral built-in representation is used.
+     */
+    hostResolver?: IFlowGraphHostResolver;
 }
 
 /**
  * Parameters used to parse a flow graph coordinator.
  */
-export interface FlowGraphCoordinatorParseOptions {
+export interface IFlowGraphCoordinatorParseOptions {
     /**
      * A function that will be called to parse the value of a property.
      * @param key the key of the property
      * @param serializationObject the serialization object where the property is located
+     * @param assetsContainer the assets container
      * @param scene the scene that the block is being parsed in
      */
     valueParseFunction?: (key: string, serializationObject: any, assetsContainer: IAssetContainer, scene: Scene) => any;
     /**
      * The path converter to use to convert the path to an object accessor.
      */
-    pathConverter: IPathToObjectConverter<IObjectAccessor>;
+    pathConverter?: IPathToObjectConverter<IObjectAccessor>;
     /**
      * The scene that the flow graph coordinator belongs to.
      */
@@ -62,6 +68,24 @@ export class FlowGraphCoordinator {
     public static readonly SceneCoordinators: Map<Scene, FlowGraphCoordinator[]> = new Map();
 
     /**
+     * Observable raised when a flow graph is added to any coordinator. Used by the inspector to keep
+     * the flow graph list in sync. The payload is the newly added flow graph.
+     */
+    public static get OnFlowGraphAddedObservable(): IReadonlyObservable<FlowGraph> {
+        return this._OnFlowGraphAddedObservable;
+    }
+    private static readonly _OnFlowGraphAddedObservable = new Observable<FlowGraph>();
+
+    /**
+     * Observable raised when a flow graph is removed from any coordinator. Used by the inspector to keep
+     * the flow graph list in sync. The payload is the removed flow graph.
+     */
+    public static get OnFlowGraphRemovedObservable(): IReadonlyObservable<FlowGraph> {
+        return this._OnFlowGraphRemovedObservable;
+    }
+    private static readonly _OnFlowGraphRemovedObservable = new Observable<FlowGraph>();
+
+    /**
      * When set to true (default) custom events will be dispatched synchronously.
      * This means that the events will be dispatched immediately when they are triggered.
      */
@@ -77,6 +101,16 @@ export class FlowGraphCoordinator {
     private _onBeforeRenderObserver: Observer<Scene>;
     private _executeOnNextFrame: { id: string; data?: any; uniqueId: number }[] = [];
     private _eventUniqueId: number = 0;
+
+    /**
+     * Stack of custom-event dispatches currently in progress. Each entry pairs the
+     * dispatched event id with the Observable's EventState so that
+     * `event/stopPropagation` can stop the remaining handlers of an in-flight
+     * dispatch. A stack (rather than a single value) tolerates re-entrant
+     * dispatching, e.g. an event handler synchronously sending another event.
+     * @internal
+     */
+    public _eventDispatchStack: { eventId: string; state: EventState }[] = [];
 
     public constructor(
         /**
@@ -108,17 +142,24 @@ export class FlowGraphCoordinator {
         });
 
         // Add itself to the SceneCoordinators list for the Inspector.
-        const coordinators = FlowGraphCoordinator.SceneCoordinators.get(this.config.scene) ?? [];
+        let coordinators = FlowGraphCoordinator.SceneCoordinators.get(this.config.scene);
+        if (!coordinators) {
+            coordinators = [];
+            FlowGraphCoordinator.SceneCoordinators.set(this.config.scene, coordinators);
+        }
         coordinators.push(this);
     }
 
     /**
      * Creates a new flow graph and adds it to the list of existing flow graphs
+     * @param name - optional name for the new graph. If not provided, an auto-generated name is used.
      * @returns a new flow graph
      */
-    public createGraph(): FlowGraph {
-        const graph = new FlowGraph({ scene: this.config.scene, coordinator: this });
+    public createGraph(name?: string): FlowGraph {
+        const graphName = name ?? `Graph ${this._flowGraphs.length + 1}`;
+        const graph = new FlowGraph({ scene: this.config.scene, coordinator: this, name: graphName });
         this._flowGraphs.push(graph);
+        FlowGraphCoordinator._OnFlowGraphAddedObservable.notifyObservers(graph);
         return graph;
     }
 
@@ -131,6 +172,7 @@ export class FlowGraphCoordinator {
         if (index !== -1) {
             graph.dispose();
             this._flowGraphs.splice(index, 1);
+            FlowGraphCoordinator._OnFlowGraphRemovedObservable.notifyObservers(graph);
         }
     }
 
@@ -149,6 +191,7 @@ export class FlowGraphCoordinator {
     public dispose() {
         for (const graph of this._flowGraphs) {
             graph.dispose();
+            FlowGraphCoordinator._OnFlowGraphRemovedObservable.notifyObservers(graph);
         }
         this._flowGraphs.length = 0;
         this._disposeObserver?.remove();
@@ -215,7 +258,9 @@ export class FlowGraphCoordinator {
             const count = this._eventExecutionCounter.get(id)!;
             this._eventExecutionCounter.set(id, count + 1);
             if (count >= FlowGraphCoordinator.MaxEventTypeExecutionPerFrame) {
-                count === FlowGraphCoordinator.MaxEventTypeExecutionPerFrame && Logger.Warn(`FlowGraphCoordinator: Too many executions of event "${id}".`);
+                if (count === FlowGraphCoordinator.MaxEventTypeExecutionPerFrame) {
+                    Logger.Warn(`FlowGraphCoordinator: Too many executions of event "${id}".`);
+                }
                 return;
             }
         } else {
@@ -225,5 +270,71 @@ export class FlowGraphCoordinator {
         if (observable) {
             observable.notifyObservers(data);
         }
+    }
+
+    /**
+     * @internal
+     * Marks the beginning of a custom-event dispatch. Called by event receiver
+     * blocks from within their Observable callback so that the dispatch's
+     * EventState becomes reachable by `event/stopPropagation` while the receiver
+     * flow executes synchronously.
+     * @param eventId the id of the event being dispatched
+     * @param state the Observable EventState for this dispatch
+     */
+    public _beginEventDispatch(eventId: string, state: EventState): void {
+        this._eventDispatchStack.push({ eventId, state });
+    }
+
+    /**
+     * @internal
+     * Marks the end of the most recent custom-event dispatch started with
+     * {@link _beginEventDispatch}.
+     */
+    public _endEventDispatch(): void {
+        this._eventDispatchStack.pop();
+    }
+
+    /**
+     * Stops the propagation of an in-flight custom event, preventing any event
+     * handler nodes that have not been activated yet from running for the current
+     * dispatch.
+     *
+     * The `event` argument is the opaque event reference produced by an event block on its `event`
+     * output. If it does not reference an event that is currently being dispatched, this is a no-op.
+     *
+     * Babylon custom events have no scene-graph propagation layer, so there are
+     * no transitive activations to cancel when `stopImmediate` is false. When it
+     * is true, the remaining handlers in the Observable dispatch are skipped.
+     * @param event the event reference to stop propagation for
+     * @param stopImmediate whether to also stop remaining immediate handlers
+     */
+    public stopEventPropagation(event: string, stopImmediate: boolean): void {
+        if (typeof event !== "string" || !stopImmediate) {
+            return;
+        }
+        const decode = this.config.hostResolver?.decodeEventReference ?? GetDefaultEventReferenceKey;
+        const eventId = decode(event);
+        if (eventId === undefined) {
+            return;
+        }
+        // Find the most recent matching in-flight dispatch and skip its remaining observers.
+        for (let i = this._eventDispatchStack.length - 1; i >= 0; i--) {
+            if (this._eventDispatchStack[i].eventId === eventId) {
+                this._eventDispatchStack[i].state.skipNextObservers = true;
+                return;
+            }
+        }
+    }
+
+    /**
+     * @internal
+     * Encodes an event source key as the opaque reference exposed on an event block's `event`
+     * output, delegating to the host resolver when one is configured.
+     * @param key the event source key
+     * @returns the event reference
+     */
+    public _getEventReference(key: string): string {
+        const encode = this.config.hostResolver?.encodeEventReference;
+        return encode ? encode(key) : GetDefaultEventReference(key);
     }
 }

@@ -1,17 +1,17 @@
-import type { Nullable } from "core/types";
+import { type Nullable } from "core/types";
 import { Observable } from "core/Misc/observable";
 import { Vector3 } from "core/Maths/math.vector";
 import { PointerEventTypes } from "core/Events/pointerEvents";
-import type { TransformNode } from "core/Meshes/transformNode";
+import { type TransformNode } from "core/Meshes/transformNode";
 import { AbstractMesh } from "core/Meshes/abstractMesh";
-import type { IBehaviorAware, Behavior } from "core/Behaviors/behavior";
-import type { IDisposable, Scene } from "core/scene";
+import { type IBehaviorAware, type Behavior } from "core/Behaviors/behavior";
+import { type IDisposable, type Scene } from "core/scene";
 
-import type { GUI3DManager } from "../gui3DManager";
+import { type GUI3DManager } from "../gui3DManager";
 import { Vector3WithInfo } from "../vector3WithInfo";
-import type { Container3D } from "./container3D";
+import { type Container3D } from "./container3D";
 
-import type { TouchButton3D } from "./touchButton3D";
+import { type TouchButton3D } from "./touchButton3D";
 
 /**
  * Class used as base class for controls
@@ -54,7 +54,7 @@ export class Control3D implements IDisposable, IBehaviorAware<Control3D> {
     /** Gets or sets the control scaling in world space */
     public get scaling(): Vector3 {
         if (!this._node) {
-            this._scaling = this.scaling || new Vector3(1, 1, 1);
+            this._scaling = this._scaling || new Vector3(1, 1, 1);
             return this._scaling;
         }
 
@@ -167,8 +167,12 @@ export class Control3D implements IDisposable, IBehaviorAware<Control3D> {
             return this;
         }
 
-        this._behaviors[index].detach();
+        // Remove the behavior from the array before calling detach so that any reentrant
+        // removeBehavior calls performed during detach (e.g. when a behavior owns and removes
+        // child behaviors of its own) operate on a consistent array and do not invalidate
+        // the index used for splicing here. See issue #18537.
         this._behaviors.splice(index, 1);
+        behavior.detach();
 
         return this;
     }
@@ -247,7 +251,7 @@ export class Control3D implements IDisposable, IBehaviorAware<Control3D> {
      */
     public get mesh(): Nullable<AbstractMesh> {
         if (this._node instanceof AbstractMesh) {
-            return this._node as AbstractMesh;
+            return this._node;
         }
 
         return null;
@@ -431,7 +435,7 @@ export class Control3D implements IDisposable, IBehaviorAware<Control3D> {
             this._onPointerUp(this, Vector3.Zero(), pointerId, 0, true);
         } else {
             for (const key in this._downPointerIds) {
-                this._onPointerUp(this, Vector3.Zero(), +key as number, 0, true);
+                this._onPointerUp(this, Vector3.Zero(), +key, 0, true);
             }
             if (this._downCount > 0) {
                 this._downCount = 1;

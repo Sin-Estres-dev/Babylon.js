@@ -1,6 +1,4 @@
 {
-    // See https://go.microsoft.com/fwlink/?LinkId=733558
-    // for the documentation about the tasks.json format
     "version": "2.0.0",
     "tasks": [
         {
@@ -11,6 +9,89 @@
             "isBackground": true,
             "runOptions": {
                 "instanceLimit": 1
+            },
+            "problemMatcher": {
+                "fileLocation": "relative",
+                "pattern": {
+                    "regexp": "^NEVER_MATCH_BUILD_TOOLS$",
+                    "file": 1,
+                    "location": 2,
+                    "severity": 3,
+                    "code": 4,
+                    "message": 5
+                },
+                "background": {
+                    "activeOnStart": true,
+                    "beginsPattern": "Babylon.js build tools",
+                    "endsPattern": "watching for asset changes..."
+                }
+            }
+        },
+        {
+            "label": "Watch all (Dev)",
+            "type": "shell",
+            "command": "npx build-tools -c dw -wa",
+            "isBackground": true,
+            "runOptions": {
+                "instanceLimit": 1
+            },
+            "presentation": {
+                "group": "watch"
+            },
+            "problemMatcher": ["$tsc-watch"]
+        },
+        {
+            "label": "Watch Smart Filters",
+            "type": "shell",
+            "command": "npm run watch:source:smart-filters",
+            "dependsOn": ["Watch Smart Filters Assets", "Watch Assets"],
+            "isBackground": true,
+            "runOptions": {
+                "instanceLimit": 1
+            },
+            "presentation": {
+                "group": "watch"
+            },
+            "problemMatcher": ["$tsc-watch"]
+        },
+        {
+            "label": "Watch Smart Filters Assets",
+            "type": "shell",
+            "command": "npm run watch:assets:smart-filters",
+            "isBackground": true,
+            "runOptions": {
+                "instanceLimit": 1
+            },
+            "presentation": {
+                "group": "watch"
+            },
+            "problemMatcher": {
+                "fileLocation": "relative",
+                "pattern": {
+                    "regexp": "(error|warning|info)",
+                    "file": 1,
+                    "location": 2,
+                    "severity": 3,
+                    "code": 4,
+                    "message": 5
+                },
+                "background": {
+                    "activeOnStart": true,
+                    "beginsPattern": ".*",
+                    "endsPattern": "Watching for changes"
+                }
+            }
+        },
+        {
+            "label": "Watch Assets",
+            "type": "shell",
+            "command": "npm run watch:assets",
+            "isBackground": true,
+            "runOptions": {
+                "instanceLimit": 1
+            },
+            "presentation": {
+                "group": "watch"
             },
             "problemMatcher": {
                 "fileLocation": "relative",
@@ -28,38 +109,11 @@
                     "endsPattern": "watching for asset changes..."
                 }
             }
-            // "problemMatcher": ["$tsc-watch"]
-        },
-        {
-            "label": "Watch all (Dev)",
-            "type": "shell",
-            "command": "npx build-tools -c dw -wa",
-            "isBackground": true,
-            "runOptions": {
-                "instanceLimit": 1
-            },
-            "presentation": {
-                "group": "watch"
-            },
-            "problemMatcher": ["$tsc-watch"]
         },
         {
             "label": "Build (Dev)",
             "type": "shell",
             "command": "npm run build:dev",
-            "isBackground": false,
-            "runOptions": {
-                "instanceLimit": 1
-            },
-            "presentation": {
-                "group": "build"
-            },
-            "problemMatcher": ["$tsc"]
-        },
-        {
-            "label": "Build (LTS)",
-            "type": "shell",
-            "command": "npm run build:lts",
             "isBackground": false,
             "runOptions": {
                 "instanceLimit": 1
@@ -141,7 +195,25 @@
             "presentation": {
                 "group": "watch"
             },
-            "problemMatcher": ["$ts-webpack-watch", "$tslint-webpack-watch"]
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
         },
         {
             "label": "Run and Watch Dev host (Dev)",
@@ -159,7 +231,25 @@
             "presentation": {
                 "group": "watch"
             },
-            "problemMatcher": ["$ts-webpack-watch", "$tslint-webpack-watch"]
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
         },
         {
             "label": "CDN Serve and watch (Dev)",
@@ -177,7 +267,25 @@
             "presentation": {
                 "group": "watch"
             },
-            "problemMatcher": ["$ts-webpack-watch", "$tslint-webpack-watch"]
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
         },
         {
             "label": "CDN Serve (Dev)",
@@ -190,48 +298,30 @@
             "options": {
                 "cwd": "${workspaceFolder}"
             },
-            "args": ["run", "serve", "-w", "@tools/babylon-server"],
+            "args": ["run", "serve:no-watch", "-w", "@tools/babylon-server"],
             "isBackground": true,
             "presentation": {
                 "group": "serve"
             },
-            "problemMatcher": ["$ts-webpack-watch", "$tslint-webpack-watch"]
-        },
-        {
-            "label": "CDN Serve Prod (Dev)",
-            "dependsOn": ["Build (Dev)"],
-            "type": "shell",
-            "command": "npm",
-            "runOptions": {
-                "instanceLimit": 1
-            },
-            "options": {
-                "cwd": "${workspaceFolder}"
-            },
-            "args": ["run", "serve:prod", "-w", "@tools/babylon-server"],
-            "isBackground": true,
-            "presentation": {
-                "group": "serve"
-            },
-            "problemMatcher": ["$ts-webpack-watch", "$tslint-webpack-watch"]
-        },
-        {
-            "label": "CDN Serve (LTS)",
-            "dependsOn": ["Build (LTS)"],
-            "type": "shell",
-            "command": "npm",
-            "runOptions": {
-                "instanceLimit": 1
-            },
-            "options": {
-                "cwd": "${workspaceFolder}"
-            },
-            "args": ["run", "serve:lts", "-w", "@tools/babylon-server"],
-            "isBackground": true,
-            "presentation": {
-                "group": "serve"
-            },
-            "problemMatcher": ["$ts-webpack-watch", "$tslint-webpack-watch"]
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
         },
         {
             "label": "Playground Serve for core (Dev)",
@@ -249,13 +339,31 @@
             "presentation": {
                 "group": "serve"
             },
-            "problemMatcher": ["$ts-webpack-watch", "$tslint-webpack-watch"]
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
         },
         {
             "label": "Playground Serve (Dev)",
             "type": "shell",
             "command": "npm",
-            "dependsOn": "CDN Serve and watch (Dev)",
+            "dependsOn": ["CDN Serve and watch (Dev)"],
             "runOptions": {
                 "instanceLimit": 1
             },
@@ -267,25 +375,25 @@
             "presentation": {
                 "group": "serve"
             },
-            "problemMatcher": ["$ts-webpack-watch", "$tslint-webpack-watch"]
-        },
-        {
-            "label": "Playground Serve (LTS)",
-            "type": "shell",
-            "command": "npm",
-            "dependsOn": "CDN Serve and watch (LTS)",
-            "runOptions": {
-                "instanceLimit": 1
-            },
-            "options": {
-                "cwd": "${workspaceFolder}"
-            },
-            "args": ["run", "serve", "-w", "@tools/playground"],
-            "isBackground": true,
-            "presentation": {
-                "group": "serve"
-            },
-            "problemMatcher": ["$ts-webpack-watch", "$tslint-webpack-watch"]
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
         },
         {
             "label": "Sandbox Serve for core (Dev)",
@@ -303,13 +411,31 @@
             "presentation": {
                 "group": "serve"
             },
-            "problemMatcher": ["$ts-webpack-watch", "$tslint-webpack-watch"]
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
         },
         {
             "label": "Sandbox Serve (Dev)",
             "type": "shell",
             "command": "npm",
-            "dependsOn": "CDN Serve and watch (Dev)",
+            "dependsOn": ["CDN Serve and watch (Dev)"],
             "runOptions": {
                 "instanceLimit": 1
             },
@@ -321,7 +447,25 @@
             "presentation": {
                 "group": "serve"
             },
-            "problemMatcher": ["$ts-webpack-watch", "$tslint-webpack-watch"]
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
         },
         {
             "label": "GUI Editor Serve for core (Dev)",
@@ -339,7 +483,25 @@
             "presentation": {
                 "group": "serve"
             },
-            "problemMatcher": ["$ts-webpack-watch", "$tslint-webpack-watch"]
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
         },
         {
             "label": "GUI Editor Serve (Dev)",
@@ -357,7 +519,25 @@
             "presentation": {
                 "group": "serve"
             },
-            "problemMatcher": ["$ts-webpack-watch", "$tslint-webpack-watch"]
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
         },
         {
             "label": "Node Editor Serve for core (Dev)",
@@ -375,7 +555,25 @@
             "presentation": {
                 "group": "serve"
             },
-            "problemMatcher": ["$ts-webpack-watch", "$tslint-webpack-watch"]
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
         },
         {
             "label": "Node Editor Serve (Dev)",
@@ -393,7 +591,25 @@
             "presentation": {
                 "group": "serve"
             },
-            "problemMatcher": ["$ts-webpack-watch", "$tslint-webpack-watch"]
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
         },
         {
             "label": "Node Geometry Editor Serve for core (Dev)",
@@ -411,7 +627,25 @@
             "presentation": {
                 "group": "serve"
             },
-            "problemMatcher": ["$ts-webpack-watch", "$tslint-webpack-watch"]
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
         },
         {
             "label": "Node Geometry Editor Serve (Dev)",
@@ -429,7 +663,103 @@
             "presentation": {
                 "group": "serve"
             },
-            "problemMatcher": ["$ts-webpack-watch", "$tslint-webpack-watch"]
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "label": "Flow Graph Editor Serve for core (Dev)",
+            "type": "shell",
+            "command": "npm",
+            "dependsOn": "CDN Serve and watch (Dev)",
+            "runOptions": {
+                "instanceLimit": 1
+            },
+            "options": {
+                "cwd": "${workspaceFolder}",
+                "env": {
+                    "FGE_PORT": "1347"
+                }
+            },
+            "args": ["run", "serve", "-w", "@tools/flow-graph-editor"],
+            "isBackground": true,
+            "presentation": {
+                "group": "serve"
+            },
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "label": "Flow Graph Editor Serve (Dev)",
+            "type": "shell",
+            "command": "npm",
+            "dependsOn": "CDN Serve and watch (Dev)",
+            "runOptions": {
+                "instanceLimit": 1
+            },
+            "options": {
+                "cwd": "${workspaceFolder}",
+                "env": {
+                    "FGE_PORT": "1347"
+                }
+            },
+            "args": ["run", "serve", "-w", "@tools/flow-graph-editor"],
+            "isBackground": true,
+            "presentation": {
+                "group": "serve"
+            },
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
         },
         {
             "label": "Node Render Graph Editor Serve for core (Dev)",
@@ -447,7 +777,25 @@
             "presentation": {
                 "group": "serve"
             },
-            "problemMatcher": ["$ts-webpack-watch", "$tslint-webpack-watch"]
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
         },
         {
             "label": "Node Render Graph Editor Serve (Dev)",
@@ -465,7 +813,133 @@
             "presentation": {
                 "group": "serve"
             },
-            "problemMatcher": ["$ts-webpack-watch", "$tslint-webpack-watch"]
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "label": "Node Particle Editor Serve for core (Dev)",
+            "type": "shell",
+            "command": "npm",
+            "dependsOn": "CDN Serve and watch (Dev)",
+            "runOptions": {
+                "instanceLimit": 1
+            },
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "args": ["run", "serve", "-w", "@tools/node-particle-editor"],
+            "isBackground": true,
+            "presentation": {
+                "group": "serve"
+            },
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "label": "Node Particle Editor Serve (Dev)",
+            "type": "shell",
+            "command": "npm",
+            "dependsOn": "CDN Serve and watch (Dev)",
+            "runOptions": {
+                "instanceLimit": 1
+            },
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "args": ["run", "serve", "-w", "@tools/node-particle-editor"],
+            "isBackground": true,
+            "presentation": {
+                "group": "serve"
+            },
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "label": "Smart Filter Editor Serve (Dev)",
+            "type": "shell",
+            "command": "npm",
+            "dependsOn": "Watch Smart Filters",
+            "runOptions": {
+                "instanceLimit": 1
+            },
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "args": ["run", "serve", "-w", "@tools/smart-filters-editor"],
+            "isBackground": true,
+            "presentation": {
+                "group": "serve"
+            },
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
         },
         {
             "label": "VSM Serve for core (Dev)",
@@ -483,7 +957,25 @@
             "presentation": {
                 "group": "serve"
             },
-            "problemMatcher": ["$ts-webpack-watch", "$tslint-webpack-watch"]
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
         },
         {
             "label": "VSM Serve (Dev)",
@@ -501,7 +993,25 @@
             "presentation": {
                 "group": "serve"
             },
-            "problemMatcher": ["$ts-webpack-watch", "$tslint-webpack-watch"]
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
         },
         {
             "label": "Terminate All Tasks",
@@ -565,7 +1075,75 @@
             "presentation": {
                 "group": "serve"
             },
-            "problemMatcher": ["$ts-webpack-watch", "$tslint-webpack-watch"]
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "label": "Watch Inspector v2",
+            "type": "shell",
+            "command": "npm",
+            "runOptions": {
+                "instanceLimit": 1
+            },
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "args": ["run", "watch:dev", "-w", "@dev/inspector"],
+            "isBackground": true,
+            "problemMatcher": ["$tsc-watch"]
+        },
+        {
+            "label": "Inspector v2 Test App",
+            "dependsOn": ["Watch all (Dev)"],
+            "type": "shell",
+            "command": "npm",
+            "runOptions": {
+                "instanceLimit": 1
+            },
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "args": ["run", "serve", "-w", "@dev/inspector"],
+            "isBackground": true,
+            "presentation": {
+                "group": "serve"
+            },
+            "problemMatcher": [
+                {
+                    "pattern": {
+                        "regexp": "^VITE_NEVER_MATCH$",
+                        "file": 1,
+                        "location": 2,
+                        "message": 3
+                    },
+                    "background": {
+                        "activeOnStart": true,
+                        "beginsPattern": {
+                            "regexp": ".*Executing task.*"
+                        },
+                        "endsPattern": {
+                            "regexp": ".*VITE.*ready.*"
+                        }
+                    }
+                }
+            ]
         }
     ],
     "inputs": [

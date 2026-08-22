@@ -24,9 +24,21 @@
         "outputDirectory": "./declarations"
     },
     {
-        "declarationLibs": ["@dev/inspector"],
-        "devPackageName": "inspector",
+        "declarationLibs": ["@dev/inspector-legacy"],
+        "sourceDirectoryOverrides": {
+            "@dev/inspector-legacy": "dev/inspector"
+        },
+        "devPackageName": "inspector-legacy",
         "filename": "inspector.d.ts",
+        "outputDirectory": "./declarations"
+    },
+    {
+        "declarationLibs": ["@dev/inspector"],
+        "sourceDirectoryOverrides": {
+            "@dev/inspector": "dev/inspector-v2"
+        },
+        "devPackageName": "inspector",
+        "filename": "inspector-v2.d.ts",
         "outputDirectory": "./declarations"
     },
     {
@@ -45,6 +57,12 @@
         "declarationLibs": ["@tools/node-render-graph-editor"],
         "devPackageName": "node-render-graph-editor",
         "filename": "node-render-graph-editor.d.ts",
+        "outputDirectory": "./declarations"
+    },
+    {
+        "declarationLibs": ["@tools/node-particle-editor"],
+        "devPackageName": "node-particle-editor",
+        "filename": "node-particle-editor.d.ts",
         "outputDirectory": "./declarations"
     },
     {

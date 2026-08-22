@@ -3,15 +3,15 @@ import { globSync } from "glob";
 import * as path from "path";
 import { copyFile, checkArgs } from "./utils.js";
 import * as chokidar from "chokidar";
-import type { DevPackageName } from "./packageMapping.js";
-import { buildShader } from "./buildShaders.js";
+import { type DevPackageName } from "./packageMapping.js";
+import { BuildShader } from "./buildShaders.js";
 
-const processFile = (file: string, options: { isCore?: boolean; basePackageName?: DevPackageName; pathPrefix?: string; outputDir?: string } = {}) => {
+const ProcessFile = (file: string, options: { isCore?: boolean; basePackageName?: DevPackageName; pathPrefix?: string; outputDir?: string } = {}) => {
     if (!options.outputDir) {
         options.outputDir = "dist";
     }
     if (path.extname(file) === ".fx") {
-        buildShader(file, options.basePackageName, options.isCore);
+        BuildShader(file, options.basePackageName, options.isCore);
     } else {
         if (options.pathPrefix) {
             const regex = new RegExp(`${options.pathPrefix.replace(/\//g, "\\/")}src([/\\\\])`);
@@ -22,6 +22,7 @@ const processFile = (file: string, options: { isCore?: boolean; basePackageName?
     }
 };
 
+// eslint-disable-next-line @typescript-eslint/naming-convention
 export const processAssets = (options: { extensions: string[] } = { extensions: ["png", "jpg", "jpeg", "gif", "svg", "scss", "css", "html", "json", "fx"] }) => {
     const global = checkArgs("--global", true);
     const fileTypes = checkArgs(["--file-types", "-ft"], false, true);
@@ -31,7 +32,7 @@ export const processAssets = (options: { extensions: string[] } = { extensions: 
     const isCore = !!checkArgs("--isCore", true);
     const outputDir = checkArgs(["--output-dir"], false, true) as string;
     const verbose = checkArgs("--verbose", true);
-    let basePackageName: DevPackageName = "core";
+    let basePackageName: DevPackageName | undefined;
     if (!isCore) {
         const cliPackage = checkArgs("--package", false, true);
         if (cliPackage) {
@@ -57,7 +58,7 @@ export const processAssets = (options: { extensions: string[] } = { extensions: 
             })
             .on("all", (event, file) => {
                 // don't track directory changes
-                if (event === "addDir" || event === "unlinkDir") {
+                if (event === "addDir" || event === "unlinkDir" || event === "unlink") {
                     return;
                 }
                 let verb: string;
@@ -68,19 +69,31 @@ export const processAssets = (options: { extensions: string[] } = { extensions: 
                     case "change":
                         verb = "Changing";
                         break;
-                    case "unlink":
-                        verb = "Removing";
-                        break;
                 }
                 verbose && console.log(`${verb} asset: ${file}`);
-                processFile(file, processOptions);
+                try {
+                    ProcessFile(file, processOptions);
+                } catch (e: any) {
+                    if (e.code === "ENOENT") {
+                        verbose && console.log(`File no longer exists, skipping: ${file}`);
+                    } else {
+                        console.error(`Error processing asset ${file}:`, e.message);
+                    }
+                }
+            })
+            .on("error", (error: NodeJS.ErrnoException) => {
+                if (error.code === "ENOENT") {
+                    verbose && console.log(`Watcher target no longer exists: ${error.path}`);
+                } else {
+                    console.error("Watcher error:", error.message);
+                }
             });
         console.log("watching for asset changes...");
     } else {
         globSync(globDirectory, {
             windowsPathsNoEscape: true,
         }).forEach((file) => {
-            processFile(file.replace(/\\/g, "/"), processOptions);
+            ProcessFile(file.replace(/\\/g, "/"), processOptions);
         });
     }
 };

@@ -26,6 +26,10 @@ varying vec3 vNormalW;
 varying vec4 vColor;
 #endif
 
+#if defined(CLUSTLIGHT_BATCH) && CLUSTLIGHT_BATCH > 0
+varying float vViewDepth;
+#endif
+
 #include<mainUVVaryingDeclaration>[1..7]
 
 // Helper functions
@@ -87,6 +91,7 @@ varying vec3 vDirectionW;
 
 #include<imageProcessingFunctions>
 
+#include<textureRepetitionFunctions>
 #include<bumpFragmentMainFunctions>
 #include<bumpFragmentFunctions>
 #include<clipPlaneFragmentDeclaration>
@@ -118,7 +123,7 @@ void main(void) {
 #ifdef NORMAL
 	vec3 normalW = normalize(vNormalW);
 #else
-	vec3 normalW = normalize(-cross(dFdx(vPositionW), dFdy(vPositionW)));
+	vec3 normalW = normalize(cross(dFdx(vPositionW), dFdy(vPositionW))) * vEyePosition.w;
 #endif
 
 #include<bumpFragment>
@@ -128,7 +133,7 @@ void main(void) {
 #endif
 
 #ifdef DIFFUSE
-	baseColor = texture2D(diffuseSampler, vDiffuseUV + uvOffset);
+	baseColor = TEXRD(diffuseSampler, vDiffuseUV + uvOffset);
 
 	#if defined(ALPHATEST) && !defined(ALPHATEST_AFTERALLALPHACOMPUTATIONS)
 		if (baseColor.a < alphaCutOff)
@@ -170,7 +175,7 @@ void main(void) {
 	vec3 baseAmbientColor = vec3(1., 1., 1.);
 
 #ifdef AMBIENT
-	baseAmbientColor = texture2D(ambientSampler, vAmbientUV + uvOffset).rgb * vAmbientInfos.y;
+	baseAmbientColor = TEXRD(ambientSampler, vAmbientUV + uvOffset).rgb * vAmbientInfos.y;
 #endif
 
 #define CUSTOM_FRAGMENT_BEFORE_LIGHTS
@@ -180,7 +185,7 @@ void main(void) {
 	// Specular map
 #ifdef SPECULARTERM
 	#ifdef SPECULAR
-		vec4 specularMapColor = texture2D(specularSampler, vSpecularUV + uvOffset);
+		vec4 specularMapColor = TEXRD(specularSampler, vSpecularUV + uvOffset);
 		specularColor = specularMapColor.rgb;
 		#ifdef GLOSSINESS
 			glossiness = glossiness * specularMapColor.a;
@@ -199,7 +204,7 @@ void main(void) {
 	float numLights = 0.;
 
 #ifdef LIGHTMAP
-	vec4 lightmapColor = texture2D(lightmapSampler, vLightmapUV + uvOffset);
+	vec4 lightmapColor = TEXRD(lightmapSampler, vLightmapUV + uvOffset);
     #ifdef RGBDLIGHTMAP
         lightmapColor.rgb = fromRGBD(lightmapColor);
     #endif
@@ -307,7 +312,7 @@ vec4 reflectionColor = vec4(0., 0., 0., 1.);
 #endif
 
 #ifdef OPACITY
-	vec4 opacityMap = texture2D(opacitySampler, vOpacityUV + uvOffset);
+	vec4 opacityMap = TEXRD(opacitySampler, vOpacityUV + uvOffset);
 
 #ifdef OPACITYRGB
 	opacityMap.rgb = opacityMap.rgb * vec3(0.3, 0.59, 0.11);
@@ -342,7 +347,7 @@ vec4 reflectionColor = vec4(0., 0., 0., 1.);
 	// Emissive
 	vec3 emissiveColor = vEmissiveColor;
 #ifdef EMISSIVE
-	emissiveColor += texture2D(emissiveSampler, vEmissiveUV + uvOffset).rgb * vEmissiveInfos.y;
+	emissiveColor += TEXRD(emissiveSampler, vEmissiveUV + uvOffset).rgb * vEmissiveInfos.y;
 #endif
 
 #ifdef EMISSIVEFRESNEL
@@ -425,6 +430,7 @@ color.rgb = max(color.rgb, 0.);
 
 #define CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR
 #ifdef PREPASS
+#if SCENE_MRT_COUNT > 0
 	float writeGeometryInfo = color.a > 0.4 ? 1.0 : 0.0;
 
     #ifdef PREPASS_COLOR
@@ -464,6 +470,10 @@ color.rgb = max(color.rgb, 0.);
 		gl_FragData[PREPASS_SCREENSPACE_DEPTH_INDEX] = vec4(gl_FragCoord.z, 0.0, 0.0, writeGeometryInfo);
 	#endif
 
+	#ifdef PREPASS_NORMALIZED_VIEW_DEPTH
+		gl_FragData[PREPASS_NORMALIZED_VIEW_DEPTH_INDEX] = vec4(vNormViewDepth, 0.0, 0.0, writeGeometryInfo);
+	#endif
+
 	#ifdef PREPASS_NORMAL
 		#ifdef PREPASS_NORMAL_WORLDSPACE
 			gl_FragData[PREPASS_NORMAL_INDEX] =	vec4(normalW, writeGeometryInfo);
@@ -491,6 +501,7 @@ color.rgb = max(color.rgb, 0.);
 			gl_FragData[PREPASS_REFLECTIVITY_INDEX] = vec4(toLinearSpace(specularColor), 1.0) * writeGeometryInfo;
 		#endif
 	#endif
+#endif
 #endif
 
 #if !defined(PREPASS) || defined(WEBGL2)

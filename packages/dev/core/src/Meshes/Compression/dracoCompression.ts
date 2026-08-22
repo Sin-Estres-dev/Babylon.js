@@ -1,13 +1,12 @@
-import { _GetDefaultNumWorkers, _IsConfigurationAvailable } from "./dracoCodec";
-import type { IDracoCodecConfiguration } from "./dracoCodec";
+import { _GetDefaultNumWorkers, _IsConfigurationAvailable, type IDracoCodecConfiguration } from "./dracoCodec";
 import { DracoDecoder } from "./dracoDecoder";
-import type { MeshData } from "./dracoDecoder.types";
-import { VertexBuffer } from "../buffer";
+import { type MeshData } from "./dracoDecoder.types";
+import { VertexBufferGetDataType, VertexBufferGetFloatData } from "../../Buffers/buffer.pure";
 import { VertexData } from "../mesh.vertexData";
-import type { Nullable } from "core/types";
-import type { Geometry } from "../geometry";
-import type { BoundingInfo } from "../../Culling/boundingInfo";
-import type { Scene } from "../../scene";
+import { type Nullable } from "core/types";
+import { type Geometry } from "../geometry";
+import { type BoundingInfo } from "../../Culling/boundingInfo";
+import { type Scene } from "../../scene";
 
 /**
  * Configuration for Draco compression
@@ -145,7 +144,7 @@ export class DracoCompression {
      * @returns a promise that resolves when ready
      */
     public async whenReadyAsync(): Promise<void> {
-        return this._decoder.whenReadyAsync();
+        return await this._decoder.whenReadyAsync();
     }
 
     /**
@@ -155,6 +154,7 @@ export class DracoCompression {
      * @param gltfNormalizedOverride A map of attributes from vertex buffer kinds to normalized flags to override the Draco normalization
      * @returns A promise that resolves with the decoded mesh data
      */
+    // eslint-disable-next-line @typescript-eslint/promise-function-async, no-restricted-syntax
     public decodeMeshToMeshDataAsync(
         data: ArrayBuffer | ArrayBufferView,
         attributes?: { [kind: string]: number },
@@ -172,7 +172,7 @@ export class DracoCompression {
      * @returns A promise that resolves with the decoded geometry
      */
     public async decodeMeshToGeometryAsync(name: string, scene: Scene, data: ArrayBuffer | ArrayBufferView, attributes?: { [kind: string]: number }): Promise<Geometry> {
-        return this._decoder.decodeMeshToGeometryAsync(name, scene, data, attributes);
+        return await this._decoder.decodeMeshToGeometryAsync(name, scene, data, attributes);
     }
 
     /** @internal */
@@ -184,7 +184,7 @@ export class DracoCompression {
         gltfNormalizedOverride: { [kind: string]: boolean },
         boundingInfo: Nullable<BoundingInfo>
     ): Promise<Geometry> {
-        return this._decoder._decodeMeshToGeometryForGltfAsync(name, scene, data, attributes, gltfNormalizedOverride, boundingInfo);
+        return await this._decoder._decodeMeshToGeometryForGltfAsync(name, scene, data, attributes, gltfNormalizedOverride, boundingInfo);
     }
 
     /**
@@ -201,10 +201,10 @@ export class DracoCompression {
             vertexData.indices = meshData.indices;
         }
         for (const attribute of meshData.attributes) {
-            const floatData = VertexBuffer.GetFloatData(
+            const floatData = VertexBufferGetFloatData(
                 attribute.data,
                 attribute.size,
-                VertexBuffer.GetDataType(attribute.data),
+                VertexBufferGetDataType(attribute.data),
                 attribute.byteOffset,
                 attribute.byteStride,
                 attribute.normalized,

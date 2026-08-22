@@ -1,11 +1,10 @@
 import { IsDocumentAvailable } from "../Misc/domManagement";
-import type { Nullable } from "../types";
-import { AbstractEngine } from "./abstractEngine";
-import type { AbstractEngineOptions } from "./abstractEngine";
+import { type Nullable } from "../types";
+import { AbstractEngine, type AbstractEngineOptions } from "./abstractEngine";
 import { EngineStore } from "./engineStore";
 
 /** @internal */
-function _DisableTouchAction(canvas: Nullable<HTMLCanvasElement>): void {
+function DisableTouchAction(canvas: Nullable<HTMLCanvasElement>): void {
     if (!canvas || !canvas.setAttribute) {
         return;
     }
@@ -66,7 +65,7 @@ export function _CommonInit(commonEngine: AbstractEngine, canvas: HTMLCanvasElem
     canvas.addEventListener("pointerout", commonEngine._onCanvasPointerOut);
 
     if (!creationOptions.doNotHandleTouchAction) {
-        _DisableTouchAction(canvas);
+        DisableTouchAction(canvas);
     }
 
     // Create Audio Engine if needed.
@@ -144,6 +143,24 @@ export function _CommonDispose(commonEngine: AbstractEngine, canvas: Nullable<HT
  * @returns an object containing ascent, height and descent
  */
 export function GetFontOffset(font: string): { ascent: number; height: number; descent: number } {
+    const domFontOffset = GetFontOffsetFromDom(font);
+    if (domFontOffset) {
+        return domFontOffset;
+    }
+
+    const canvasFontOffset = GetFontOffsetFromCanvas(font);
+    if (canvasFontOffset) {
+        return canvasFontOffset;
+    }
+
+    return GetFallbackFontOffset(font);
+}
+
+function GetFontOffsetFromDom(font: string): Nullable<{ ascent: number; height: number; descent: number }> {
+    if (!IsDocumentAvailable() || !document.body) {
+        return null;
+    }
+
     const text = document.createElement("span");
     text.textContent = "Hg";
     text.style.font = font;
@@ -161,8 +178,8 @@ export function GetFontOffset(font: string): { ascent: number; height: number; d
 
     document.body.appendChild(div);
 
-    let fontAscent = 0;
-    let fontHeight = 0;
+    let fontAscent: number;
+    let fontHeight: number;
     try {
         fontHeight = block.getBoundingClientRect().top - text.getBoundingClientRect().top;
         block.style.verticalAlign = "baseline";
@@ -170,28 +187,79 @@ export function GetFontOffset(font: string): { ascent: number; height: number; d
     } finally {
         document.body.removeChild(div);
     }
-    return { ascent: fontAscent, height: fontHeight, descent: fontHeight - fontAscent };
+
+    const offset = { ascent: fontAscent, height: fontHeight, descent: fontHeight - fontAscent };
+    return IsValidFontOffset(offset) ? offset : null;
+}
+
+function GetFontOffsetFromCanvas(font: string): Nullable<{ ascent: number; height: number; descent: number }> {
+    let canvas: Nullable<OffscreenCanvas | HTMLCanvasElement> = null;
+    try {
+        if (typeof OffscreenCanvas !== "undefined") {
+            canvas = new OffscreenCanvas(64, 64);
+        } else if (IsDocumentAvailable() && typeof document.createElement === "function") {
+            canvas = document.createElement("canvas");
+            canvas.width = 64;
+            canvas.height = 64;
+        }
+
+        const context = canvas?.getContext("2d") as Nullable<CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D>;
+        if (!context) {
+            return null;
+        }
+
+        context.font = font;
+        const metrics = context.measureText("Hg");
+        const ascent = Number(metrics.actualBoundingBoxAscent ?? metrics.fontBoundingBoxAscent);
+        const descent = Number(metrics.actualBoundingBoxDescent ?? metrics.fontBoundingBoxDescent);
+        const offset = { ascent, height: ascent + descent, descent };
+        return IsValidFontOffset(offset) ? offset : null;
+    } catch {
+        return null;
+    } finally {
+        const disposableCanvas = canvas as Nullable<{ dispose?: () => void }>;
+        if (typeof disposableCanvas?.dispose === "function") {
+            disposableCanvas.dispose();
+        }
+    }
+}
+
+function GetFallbackFontOffset(font: string): { ascent: number; height: number; descent: number } {
+    const size = Math.max(1, GetCssPixelFontSize(font));
+    const ascent = size * 0.8;
+    const descent = size * 0.2;
+    return { ascent, height: ascent + descent, descent };
+}
+
+function GetCssPixelFontSize(font: string): number {
+    const match = /(?:^|\s)([0-9]+(?:\.[0-9]+)?)px(?:\/|\s|$)/.exec(String(font || ""));
+    return match ? Number(match[1]) : 16;
+}
+
+function IsValidFontOffset(offset: { ascent: number; height: number; descent: number }): boolean {
+    return Number.isFinite(offset.ascent) && Number.isFinite(offset.height) && Number.isFinite(offset.descent) && offset.height > 0;
 }
 
 /** @internal */
-export function CreateImageBitmapFromSource(engine: AbstractEngine, imageSource: string, options?: ImageBitmapOptions): Promise<ImageBitmap> {
-    const promise = new Promise<ImageBitmap>((resolve, reject) => {
+export async function CreateImageBitmapFromSource(engine: AbstractEngine, imageSource: string, options?: ImageBitmapOptions): Promise<ImageBitmap> {
+    return await new Promise<ImageBitmap>((resolve, reject) => {
         const image = new Image();
         image.onload = () => {
+            // eslint-disable-next-line @typescript-eslint/no-floating-promises, github/no-then
             image.decode().then(() => {
+                // eslint-disable-next-line @typescript-eslint/no-floating-promises, github/no-then
                 engine.createImageBitmap(image, options).then((imageBitmap) => {
                     resolve(imageBitmap);
                 });
             });
         };
         image.onerror = () => {
+            // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
             reject(`Error loading image ${image.src}`);
         };
 
         image.src = imageSource;
     });
-
-    return promise;
 }
 
 /** @internal */
@@ -220,7 +288,7 @@ export function RequestFullscreen(element: HTMLElement): void {
     if (!requestFunction) {
         return;
     }
-    requestFunction.call(element);
+    void requestFunction.call(element);
 }
 
 /**
@@ -230,6 +298,7 @@ export function ExitFullscreen(): void {
     const anyDoc = document as any;
 
     if (document.exitFullscreen) {
+        // eslint-disable-next-line @typescript-eslint/no-floating-promises
         document.exitFullscreen();
     } else if (anyDoc.webkitCancelFullScreen) {
         anyDoc.webkitCancelFullScreen();
@@ -245,13 +314,17 @@ export function RequestPointerlock(element: HTMLElement): void {
         // In some browsers, requestPointerLock returns a promise.
         // Handle possible rejections to avoid an unhandled top-level exception.
         const promise: unknown = element.requestPointerLock();
-        if (promise instanceof Promise)
+        if (promise instanceof Promise) {
             promise
+                // eslint-disable-next-line github/no-then
                 .then(() => {
                     element.focus();
                 })
+                // eslint-disable-next-line github/no-then
                 .catch(() => {});
-        else element.focus();
+        } else {
+            element.focus();
+        }
     }
 }
 

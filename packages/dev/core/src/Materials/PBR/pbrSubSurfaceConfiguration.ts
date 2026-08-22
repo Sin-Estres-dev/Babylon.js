@@ -1,24 +1,24 @@
 /* eslint-disable @typescript-eslint/naming-convention */
-import type { Nullable } from "../../types";
-import type { IAnimatable } from "../../Animations/animatable.interface";
+import { type Nullable } from "../../types";
+import { type IAnimatable } from "../../Animations/animatable.interface";
 import { serialize, serializeAsTexture, expandToProperty, serializeAsColor3 } from "../../Misc/decorators";
-import { Color3 } from "../../Maths/math.color";
-import type { SmartArray } from "../../Misc/smartArray";
-import type { BaseTexture } from "../../Materials/Textures/baseTexture";
-import type { RenderTargetTexture } from "../../Materials/Textures/renderTargetTexture";
+import { Color3 } from "../../Maths/math.color.pure";
+import { type SmartArray } from "../../Misc/smartArray";
+import { type BaseTexture } from "../../Materials/Textures/baseTexture";
+import { type RenderTargetTexture } from "../../Materials/Textures/renderTargetTexture";
 import { MaterialFlags } from "../materialFlags";
-import type { UniformBuffer } from "../../Materials/uniformBuffer";
-import type { EffectFallbacks } from "../effectFallbacks";
-import type { CubeTexture } from "../Textures/cubeTexture";
-import { TmpVectors } from "../../Maths/math.vector";
-import type { SubMesh } from "../../Meshes/subMesh";
-import { MaterialPluginBase } from "../materialPluginBase";
+import { type UniformBuffer } from "../../Materials/uniformBuffer";
+import { type EffectFallbacks } from "../effectFallbacks";
+import { type CubeTexture } from "../Textures/cubeTexture";
+import { TmpVectors } from "../../Maths/math.vector.pure";
+import { type SubMesh } from "../../Meshes/subMesh";
+import { MaterialPluginBase } from "../materialPluginBase.pure";
 import { Constants } from "../../Engines/constants";
 import { MaterialDefines } from "../materialDefines";
 
-import type { Engine } from "../../Engines/engine";
-import type { Scene } from "../../scene";
-import type { PBRBaseMaterial } from "./pbrBaseMaterial";
+import { type Engine } from "../../Engines/engine";
+import { type Scene } from "../../scene";
+import { type PBRBaseMaterial } from "./pbrBaseMaterial";
 import { BindTextureMatrix, PrepareDefinesForMergedUV } from "../materialHelper.functions";
 
 /**
@@ -79,11 +79,11 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
      * Default value used for legacyTranslucency.
      *
      * This property only exists for backward compatibility reasons.
-     * Set it to true if your rendering in 8.0+ is different from that in 7 when you use sub-surface transluceny. Default is false.
+     * Set it to true if your rendering in 8.0+ is different from that in 7 when you use sub-surface translucency. Default is false.
      */
     public static DEFAULT_LEGACY_TRANSLUCENCY = false;
 
-    protected override _material: PBRBaseMaterial;
+    declare protected _material: PBRBaseMaterial;
 
     private _isRefractionEnabled = false;
     /**
@@ -91,7 +91,7 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
      */
     @serialize()
     @expandToProperty("_markAllSubMeshesAsTexturesDirty")
-    public isRefractionEnabled = false;
+    public accessor isRefractionEnabled = false;
 
     private _isTranslucencyEnabled = false;
     /**
@@ -99,7 +99,7 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
      */
     @serialize()
     @expandToProperty("_markAllSubMeshesAsTexturesDirty")
-    public isTranslucencyEnabled = false;
+    public accessor isTranslucencyEnabled = false;
 
     private _isDispersionEnabled = false;
     /**
@@ -107,7 +107,7 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
      */
     @serialize()
     @expandToProperty("_markAllSubMeshesAsTexturesDirty")
-    public isDispersionEnabled = false;
+    public accessor isDispersionEnabled = false;
 
     private _isScatteringEnabled = false;
     /**
@@ -115,7 +115,7 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
      */
     @serialize()
     @expandToProperty("_markScenePrePassDirty")
-    public isScatteringEnabled = false;
+    public accessor isScatteringEnabled = false;
 
     @serialize()
     private _scatteringDiffusionProfileIndex = 0;
@@ -160,17 +160,21 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
     @serialize()
     public translucencyIntensity: number = 1;
 
+    private _useAlbedoToTintRefraction = false;
     /**
      * When enabled, transparent surfaces will be tinted with the albedo colour (independent of thickness)
      */
     @serialize()
-    public useAlbedoToTintRefraction: boolean = false;
+    @expandToProperty("_markAllSubMeshesAsTexturesDirty")
+    public accessor useAlbedoToTintRefraction: boolean = false;
 
+    private _useAlbedoToTintTranslucency = false;
     /**
      * When enabled, translucent surfaces will be tinted with the albedo colour (independent of thickness)
      */
     @serialize()
-    public useAlbedoToTintTranslucency: boolean = false;
+    @expandToProperty("_markAllSubMeshesAsTexturesDirty")
+    public accessor useAlbedoToTintTranslucency: boolean = false;
 
     private _thicknessTexture: Nullable<BaseTexture> = null;
     /**
@@ -182,7 +186,7 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
      */
     @serializeAsTexture()
     @expandToProperty("_markAllSubMeshesAsTexturesDirty")
-    public thicknessTexture: Nullable<BaseTexture> = null;
+    public accessor thicknessTexture: Nullable<BaseTexture> = null;
 
     private _refractionTexture: Nullable<BaseTexture> = null;
     /**
@@ -190,7 +194,7 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
      */
     @serializeAsTexture()
     @expandToProperty("_markAllSubMeshesAsTexturesDirty")
-    public refractionTexture: Nullable<BaseTexture> = null;
+    public accessor refractionTexture: Nullable<BaseTexture> = null;
 
     /** @internal */
     public _indexOfRefraction = 1.5;
@@ -204,7 +208,7 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
      */
     @serialize()
     @expandToProperty("_markAllSubMeshesAsTexturesDirty")
-    public indexOfRefraction = 1.5;
+    public accessor indexOfRefraction = 1.5;
 
     @serialize()
     private _volumeIndexOfRefraction = -1.0;
@@ -216,7 +220,6 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
      * This ONLY impacts refraction. If not provided or given a non-valid value,
      * the volume will use the same IOR as the surface.
      */
-    @expandToProperty("_markAllSubMeshesAsTexturesDirty")
     public get volumeIndexOfRefraction(): number {
         if (this._volumeIndexOfRefraction >= 1.0) {
             return this._volumeIndexOfRefraction;
@@ -224,11 +227,12 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
         return this._indexOfRefraction;
     }
     public set volumeIndexOfRefraction(value: number) {
-        if (value >= 1.0) {
-            this._volumeIndexOfRefraction = value;
-        } else {
-            this._volumeIndexOfRefraction = -1.0;
+        const volumeIndexOfRefraction = value >= 1.0 ? value : -1.0;
+        if (this._volumeIndexOfRefraction === volumeIndexOfRefraction) {
+            return;
         }
+        this._volumeIndexOfRefraction = volumeIndexOfRefraction;
+        this._markAllSubMeshesAsTexturesDirty();
     }
 
     private _invertRefractionY = false;
@@ -237,7 +241,7 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
      */
     @serialize()
     @expandToProperty("_markAllSubMeshesAsTexturesDirty")
-    public invertRefractionY = false;
+    public accessor invertRefractionY = false;
 
     /** @internal */
     public _linkRefractionWithTransparency = false;
@@ -247,7 +251,7 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
      */
     @serialize()
     @expandToProperty("_markAllSubMeshesAsTexturesDirty")
-    public linkRefractionWithTransparency = false;
+    public accessor linkRefractionWithTransparency = false;
 
     /**
      * Defines the minimum thickness stored in the thickness map.
@@ -304,7 +308,7 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
      */
     @serialize()
     @expandToProperty("_markAllSubMeshesAsTexturesDirty")
-    public useMaskFromThicknessTexture: boolean = false;
+    public accessor useMaskFromThicknessTexture: boolean = false;
 
     private _refractionIntensityTexture: Nullable<BaseTexture> = null;
     /**
@@ -313,7 +317,7 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
      */
     @serializeAsTexture()
     @expandToProperty("_markAllSubMeshesAsTexturesDirty")
-    public refractionIntensityTexture: Nullable<BaseTexture> = null;
+    public accessor refractionIntensityTexture: Nullable<BaseTexture> = null;
 
     private _translucencyIntensityTexture: Nullable<BaseTexture> = null;
     /**
@@ -322,7 +326,7 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
      */
     @serializeAsTexture()
     @expandToProperty("_markAllSubMeshesAsTexturesDirty")
-    public translucencyIntensityTexture: Nullable<BaseTexture> = null;
+    public accessor translucencyIntensityTexture: Nullable<BaseTexture> = null;
 
     /**
      * Defines the translucency tint of the material.
@@ -339,7 +343,7 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
      */
     @serializeAsTexture()
     @expandToProperty("_markAllSubMeshesAsTexturesDirty")
-    public translucencyColorTexture: Nullable<BaseTexture> = null;
+    public accessor translucencyColorTexture: Nullable<BaseTexture> = null;
 
     private _useGltfStyleTextures = true;
     /**
@@ -350,7 +354,7 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
      */
     @serialize()
     @expandToProperty("_markAllSubMeshesAsTexturesDirty")
-    public useGltfStyleTextures: boolean = true;
+    public accessor useGltfStyleTextures: boolean = true;
 
     /**
      * This property only exists for backward compatibility reasons.
@@ -362,10 +366,22 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
 
     /**
      * This property only exists for backward compatibility reasons.
-     * Set it to true if your rendering in 8.0+ is different from that in 7 when you use sub-surface transluceny. Default is false.
+     * Set it to true if your rendering in 8.0+ is different from that in 7 when you use sub-surface translucency. Default is false.
      */
     @serialize()
-    public legacyTransluceny = PBRSubSurfaceConfiguration.DEFAULT_LEGACY_TRANSLUCENCY;
+    public legacyTranslucency = PBRSubSurfaceConfiguration.DEFAULT_LEGACY_TRANSLUCENCY;
+
+    /**
+     * Keeping for backward compatibility... Should not be used anymore. It has been replaced by
+     * the property with the correct spelling.
+     * @see legacyTranslucency
+     */
+    public get legacyTransluceny(): boolean {
+        return this.legacyTranslucency;
+    }
+    public set legacyTransluceny(value: boolean) {
+        this.legacyTranslucency = value;
+    }
 
     private _scene: Scene;
 
@@ -403,6 +419,12 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
         this._internalMarkScenePrePassDirty = material._dirtyCallbacks[Constants.MATERIAL_PrePassDirtyFlag];
     }
 
+    /**
+     * Checks whether the subsurface textures are ready for the sub mesh.
+     * @param defines defines the material defines to inspect
+     * @param scene defines the scene to use for readiness checks
+     * @returns true if subsurface is ready
+     */
     public override isReadyForSubMesh(defines: MaterialSubSurfaceDefines, scene: Scene): boolean {
         if (!this._isRefractionEnabled && !this._isTranslucencyEnabled && !this._isScatteringEnabled) {
             return true;
@@ -412,6 +434,12 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
             if (scene.texturesEnabled) {
                 if (this._thicknessTexture && MaterialFlags.ThicknessTextureEnabled) {
                     if (!this._thicknessTexture.isReadyOrNotBlocking()) {
+                        return false;
+                    }
+                }
+
+                if (this._refractionIntensityTexture && MaterialFlags.RefractionIntensityTextureEnabled) {
+                    if (!this._refractionIntensityTexture.isReadyOrNotBlocking()) {
                         return false;
                     }
                 }
@@ -440,6 +468,11 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
         return true;
     }
 
+    /**
+     * Updates shader defines for subsurface rendering before attributes are processed.
+     * @param defines defines the material defines to update
+     * @param scene defines the scene to use for texture checks
+     */
     public override prepareDefinesBeforeAttributes(defines: MaterialSubSurfaceDefines, scene: Scene): void {
         if (!this._isRefractionEnabled && !this._isTranslucencyEnabled && !this._isScatteringEnabled) {
             defines.SUBSURFACE = false;
@@ -481,7 +514,7 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
             defines.SS_DISPERSION = this._isDispersionEnabled;
             defines.SS_TRANSLUCENCY = this._isTranslucencyEnabled;
             defines.SS_TRANSLUCENCY_USE_INTENSITY_FROM_THICKNESS = false;
-            defines.SS_TRANSLUCENCY_LEGACY = this.legacyTransluceny;
+            defines.SS_TRANSLUCENCY_LEGACY = this.legacyTranslucency;
             defines.SS_SCATTERING = this._isScatteringEnabled;
             defines.SS_THICKNESSANDMASK_TEXTURE = false;
             defines.SS_REFRACTIONINTENSITY_TEXTURE = false;
@@ -542,7 +575,7 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
                         defines.SS_REFRACTIONMAP_OPPOSITEZ = this._scene.useRightHandedSystem && refractionTexture.isCube ? !refractionTexture.invertZ : refractionTexture.invertZ;
                         defines.SS_LODINREFRACTIONALPHA = refractionTexture.lodLevelInAlpha;
                         defines.SS_LINKREFRACTIONTOTRANSPARENCY = this._linkRefractionWithTransparency;
-                        defines.SS_ALBEDOFORREFRACTIONTINT = this.useAlbedoToTintRefraction;
+                        defines.SS_ALBEDOFORREFRACTIONTINT = this._useAlbedoToTintRefraction;
                         defines.SS_USE_LOCAL_REFRACTIONMAP_CUBIC = refractionTexture.isCube && (<any>refractionTexture).boundingBoxSize;
                         defines.SS_USE_THICKNESS_AS_DEPTH = this.useThicknessAsDepth;
                     }
@@ -550,7 +583,7 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
             }
 
             if (this._isTranslucencyEnabled) {
-                defines.SS_ALBEDOFORTRANSLUCENCYTINT = this.useAlbedoToTintTranslucency;
+                defines.SS_ALBEDOFORTRANSLUCENCYTINT = this._useAlbedoToTintTranslucency;
             }
         }
     }
@@ -577,12 +610,19 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
         }
     }
 
+    /**
+     * Binds subsurface data for a sub mesh.
+     * @param uniformBuffer defines the uniform buffer to update
+     * @param scene defines the scene to use for texture binding
+     * @param engine defines the engine used for binding
+     * @param subMesh defines the sub mesh being rendered
+     */
     public override bindForSubMesh(uniformBuffer: UniformBuffer, scene: Scene, engine: Engine, subMesh: SubMesh): void {
         if (!this._isRefractionEnabled && !this._isTranslucencyEnabled && !this._isScatteringEnabled) {
             return;
         }
 
-        const defines = subMesh!.materialDefines as unknown as MaterialSubSurfaceDefines;
+        const defines = subMesh.materialDefines as unknown as MaterialSubSurfaceDefines;
 
         const isFrozen = this._material.isFrozen;
         const realTimeFiltering = this._material.realTimeFiltering;
@@ -722,6 +762,11 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
         }
     }
 
+    /**
+     * Checks whether subsurface rendering uses a texture.
+     * @param texture defines the texture to check
+     * @returns true if the texture is used by subsurface rendering
+     */
     public override hasTexture(texture: BaseTexture): boolean {
         if (this._thicknessTexture === texture) {
             return true;
@@ -754,6 +799,10 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
         return false;
     }
 
+    /**
+     * Adds the active subsurface textures.
+     * @param activeTextures defines the list of active textures to update
+     */
     public override getActiveTextures(activeTextures: BaseTexture[]): void {
         if (this._thicknessTexture) {
             activeTextures.push(this._thicknessTexture);
@@ -761,6 +810,10 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
 
         if (this._refractionTexture) {
             activeTextures.push(this._refractionTexture);
+        }
+
+        if (this._refractionIntensityTexture) {
+            activeTextures.push(this._refractionIntensityTexture);
         }
 
         if (this._translucencyColorTexture) {
@@ -772,6 +825,10 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
         }
     }
 
+    /**
+     * Adds the animatable subsurface textures.
+     * @param animatables defines the list of animatables to update
+     */
     public override getAnimatables(animatables: IAnimatable[]): void {
         if (this._thicknessTexture && this._thicknessTexture.animations && this._thicknessTexture.animations.length > 0) {
             animatables.push(this._thicknessTexture);
@@ -779,6 +836,10 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
 
         if (this._refractionTexture && this._refractionTexture.animations && this._refractionTexture.animations.length > 0) {
             animatables.push(this._refractionTexture);
+        }
+
+        if (this._refractionIntensityTexture && this._refractionIntensityTexture.animations && this._refractionIntensityTexture.animations.length > 0) {
+            animatables.push(this._refractionIntensityTexture);
         }
 
         if (this._translucencyColorTexture && this._translucencyColorTexture.animations && this._translucencyColorTexture.animations.length > 0) {
@@ -790,6 +851,10 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
         }
     }
 
+    /**
+     * Disposes the subsurface textures.
+     * @param forceDisposeTextures defines whether to dispose the textures
+     */
     public override dispose(forceDisposeTextures?: boolean): void {
         if (forceDisposeTextures) {
             if (this._thicknessTexture) {
@@ -798,6 +863,10 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
 
             if (this._refractionTexture) {
                 this._refractionTexture.dispose();
+            }
+
+            if (this._refractionIntensityTexture) {
+                this._refractionIntensityTexture.dispose();
             }
 
             if (this._translucencyColorTexture) {
@@ -824,6 +893,10 @@ export class PBRSubSurfaceConfiguration extends MaterialPluginBase {
         return currentRank;
     }
 
+    /**
+     * Adds the subsurface sampler names.
+     * @param samplers defines the list of sampler names to update
+     */
     public override getSamplers(samplers: string[]): void {
         samplers.push(
             "thicknessSampler",

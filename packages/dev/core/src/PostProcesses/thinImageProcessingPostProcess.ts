@@ -1,14 +1,23 @@
-// eslint-disable-next-line import/no-internal-modules
-import type { Nullable, AbstractEngine, EffectWrapperCreationOptions, Observer, NonNullableFields, Scene, ColorCurves, BaseTexture, Color4 } from "core/index";
-import { EffectWrapper } from "../Materials/effectRenderer";
-import { Engine } from "../Engines/engine";
+import {
+    type Nullable,
+    type AbstractEngine,
+    type EffectWrapperCreationOptions,
+    type Observer,
+    type NonNullableFields,
+    type Scene,
+    type ColorCurves,
+    type BaseTexture,
+    type Color4,
+} from "core/index";
+import { EffectWrapper } from "../Materials/effectRenderer.pure";
 import { EngineStore } from "../Engines/engineStore";
-import type { IImageProcessingConfigurationDefines } from "../Materials/imageProcessingConfiguration.defines";
-import { ImageProcessingConfiguration } from "../Materials/imageProcessingConfiguration";
+import { type IImageProcessingConfigurationDefines } from "../Materials/imageProcessingConfiguration.defines";
+import { ImageProcessingConfiguration } from "../Materials/imageProcessingConfiguration.pure";
 
 /**
  * Options used to create a ThinImageProcessingPostProcessOptions.
  */
+// eslint-disable-next-line @typescript-eslint/naming-convention
 export interface ThinImageProcessingPostProcessOptions extends EffectWrapperCreationOptions {
     /**
      * An existing image processing configuration to use. If not provided, the scene one will be used.
@@ -466,7 +475,7 @@ export class ThinImageProcessingPostProcess extends EffectWrapper {
         super({
             ...options,
             name,
-            engine: engine || Engine.LastCreatedEngine!,
+            engine: engine || EngineStore.LastCreatedEngine!,
             useShaderStore: true,
             useAsPostProcess: true,
             fragmentShader: ThinImageProcessingPostProcess.FragmentUrl,

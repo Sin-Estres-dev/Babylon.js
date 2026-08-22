@@ -1,14 +1,13 @@
-import type { Scene } from "../../scene";
+import { type Scene } from "../../scene";
 import { RawTexture } from "../Textures/rawTexture";
-import { ShaderMaterial } from "../shaderMaterial";
-import type { Nullable } from "../../types";
-import { Color3 } from "../../Maths/math.color";
-import { Vector2 } from "../../Maths/math.vector";
+import { ShaderMaterial } from "../shaderMaterial.pure";
+import { type Nullable } from "../../types";
+import { Color3 } from "../../Maths/math.color.pure";
+import { Vector2 } from "../../Maths/math.vector.pure";
 import { ShaderLanguage } from "../shaderLanguage";
 import { TextureSampler } from "../Textures/textureSampler";
 
-import type { GreasedLineMaterialOptions, IGreasedLineMaterial } from "./greasedLineMaterialInterfaces";
-import { GreasedLineMeshColorDistributionType, GreasedLineMeshColorMode } from "./greasedLineMaterialInterfaces";
+import { type GreasedLineMaterialOptions, type IGreasedLineMaterial, GreasedLineMeshColorDistributionType, GreasedLineMeshColorMode } from "./greasedLineMaterialInterfaces";
 import { GreasedLineTools } from "../../Misc/greasedLineTools";
 import { GreasedLineMaterialDefaults } from "./greasedLineMaterialDefaults";
 
@@ -58,7 +57,9 @@ export class GreasedLineSimpleMaterial extends ShaderMaterial implements IGrease
             `COLOR_MODE_ADD ${GreasedLineMeshColorMode.COLOR_MODE_ADD}.`,
             `COLOR_MODE_MULTIPLY ${GreasedLineMeshColorMode.COLOR_MODE_MULTIPLY}.`,
         ];
-        scene.useRightHandedSystem && defines.push("GREASED_LINE_RIGHT_HANDED_COORDINATE_SYSTEM");
+        if (scene.useRightHandedSystem) {
+            defines.push("GREASED_LINE_RIGHT_HANDED_COORDINATE_SYSTEM");
+        }
 
         const attributes = ["position", "grl_widths", "grl_offsets", "grl_colorPointers"];
 
@@ -166,7 +167,9 @@ export class GreasedLineSimpleMaterial extends ShaderMaterial implements IGrease
      * Disposes the plugin material.
      */
     public override dispose(): void {
-        this._colorsTexture?.dispose();
+        if (this._colorsTexture && this._colorsTexture !== GreasedLineMaterialDefaults.EmptyColorsTexture) {
+            this._colorsTexture.dispose();
+        }
         super.dispose();
     }
 
@@ -209,7 +212,13 @@ export class GreasedLineSimpleMaterial extends ShaderMaterial implements IGrease
         this._colors = colors;
 
         if (colors === null || colors.length === 0) {
-            this._colorsTexture?.dispose();
+            if (this._colorsTexture && this._colorsTexture !== GreasedLineMaterialDefaults.EmptyColorsTexture) {
+                this._colorsTexture.dispose();
+            }
+            const scene = this.getScene();
+            if (scene) {
+                this.colorsTexture = GreasedLineTools.PrepareEmptyColorsTexture(scene);
+            }
             return;
         }
 
@@ -221,7 +230,9 @@ export class GreasedLineSimpleMaterial extends ShaderMaterial implements IGrease
             const colorArray = GreasedLineTools.Color3toRGBAUint8(colors);
             this._colorsTexture.update(colorArray);
         } else {
-            this._colorsTexture?.dispose();
+            if (this._colorsTexture && this._colorsTexture !== GreasedLineMaterialDefaults.EmptyColorsTexture) {
+                this._colorsTexture.dispose();
+            }
             this.colorsTexture = GreasedLineTools.CreateColorsTexture(`${this.name}-colors-texture`, colors, this.colorsSampling, this.getScene());
         }
     }
@@ -477,7 +488,9 @@ export class GreasedLineSimpleMaterial extends ShaderMaterial implements IGrease
             cameraFacing: this._cameraFacing,
         };
 
-        this._colors && (greasedLineMaterialOptions.colors = this._colors);
+        if (this._colors) {
+            greasedLineMaterialOptions.colors = this._colors;
+        }
 
         serializationObject.greasedLineMaterialOptions = greasedLineMaterialOptions;
 
@@ -495,20 +508,45 @@ export class GreasedLineSimpleMaterial extends ShaderMaterial implements IGrease
 
         this._colorsTexture?.dispose();
 
-        greasedLineMaterialOptions.color && (this.color = greasedLineMaterialOptions.color);
-        greasedLineMaterialOptions.colorDistributionType && (this.colorsDistributionType = greasedLineMaterialOptions.colorDistributionType);
-        greasedLineMaterialOptions.colorsSampling && (this.colorsSampling = greasedLineMaterialOptions.colorsSampling);
-        greasedLineMaterialOptions.colorMode && (this.colorMode = greasedLineMaterialOptions.colorMode);
-        greasedLineMaterialOptions.useColors && (this.useColors = greasedLineMaterialOptions.useColors);
-        greasedLineMaterialOptions.visibility && (this.visibility = greasedLineMaterialOptions.visibility);
-        greasedLineMaterialOptions.useDash && (this.useDash = greasedLineMaterialOptions.useDash);
-        greasedLineMaterialOptions.dashCount && (this.dashCount = greasedLineMaterialOptions.dashCount);
-        greasedLineMaterialOptions.dashRatio && (this.dashRatio = greasedLineMaterialOptions.dashRatio);
-        greasedLineMaterialOptions.dashOffset && (this.dashOffset = greasedLineMaterialOptions.dashOffset);
-        greasedLineMaterialOptions.width && (this.width = greasedLineMaterialOptions.width);
-        greasedLineMaterialOptions.sizeAttenuation && (this.sizeAttenuation = greasedLineMaterialOptions.sizeAttenuation);
-        greasedLineMaterialOptions.resolution && (this.resolution = greasedLineMaterialOptions.resolution);
-
+        if (greasedLineMaterialOptions.color) {
+            this.color = greasedLineMaterialOptions.color;
+        }
+        if (greasedLineMaterialOptions.colorDistributionType) {
+            this.colorsDistributionType = greasedLineMaterialOptions.colorDistributionType;
+        }
+        if (greasedLineMaterialOptions.colorsSampling) {
+            this.colorsSampling = greasedLineMaterialOptions.colorsSampling;
+        }
+        if (greasedLineMaterialOptions.colorMode) {
+            this.colorMode = greasedLineMaterialOptions.colorMode;
+        }
+        if (greasedLineMaterialOptions.useColors) {
+            this.useColors = greasedLineMaterialOptions.useColors;
+        }
+        if (greasedLineMaterialOptions.visibility) {
+            this.visibility = greasedLineMaterialOptions.visibility;
+        }
+        if (greasedLineMaterialOptions.useDash) {
+            this.useDash = greasedLineMaterialOptions.useDash;
+        }
+        if (greasedLineMaterialOptions.dashCount) {
+            this.dashCount = greasedLineMaterialOptions.dashCount;
+        }
+        if (greasedLineMaterialOptions.dashRatio) {
+            this.dashRatio = greasedLineMaterialOptions.dashRatio;
+        }
+        if (greasedLineMaterialOptions.dashOffset) {
+            this.dashOffset = greasedLineMaterialOptions.dashOffset;
+        }
+        if (greasedLineMaterialOptions.width) {
+            this.width = greasedLineMaterialOptions.width;
+        }
+        if (greasedLineMaterialOptions.sizeAttenuation) {
+            this.sizeAttenuation = greasedLineMaterialOptions.sizeAttenuation;
+        }
+        if (greasedLineMaterialOptions.resolution) {
+            this.resolution = greasedLineMaterialOptions.resolution;
+        }
         if (greasedLineMaterialOptions.colors) {
             this.colorsTexture = GreasedLineTools.CreateColorsTexture(`${this.name}-colors-texture`, greasedLineMaterialOptions.colors, this.colorsSampling, this.getScene());
         } else {

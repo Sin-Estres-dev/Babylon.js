@@ -1,9 +1,10 @@
+import { type Nullable } from "../../types";
 import { SoundState } from "../soundState";
-import type { IAbstractSoundOptions, IAbstractSoundPlayOptions, IAbstractSoundStoredOptions } from "./abstractSound";
-import { AbstractSound } from "./abstractSound";
-import type { AudioEngineV2 } from "./audioEngineV2";
-import type { IStaticSoundBufferOptions, StaticSoundBuffer } from "./staticSoundBuffer";
-import type { _StaticSoundInstance } from "./staticSoundInstance";
+import { type IAbstractSoundOptions, type IAbstractSoundPlayOptions, type IAbstractSoundStoredOptions, AbstractSound } from "./abstractSound";
+import { type PrimaryAudioBus } from "./audioBus";
+import { type AudioEngineV2 } from "./audioEngineV2";
+import { type IStaticSoundBufferOptions, type StaticSoundBuffer } from "./staticSoundBuffer";
+import { type _StaticSoundInstance } from "./staticSoundInstance";
 
 /** @internal */
 export interface IStaticSoundOptionsBase {
@@ -70,6 +71,26 @@ export interface IStaticSoundStopOptions {
 }
 
 /**
+ * Options for cloning a static sound.
+ * - @see {@link StaticSound.clone}.
+ */
+export interface IStaticSoundCloneOptions {
+    /**
+     * Whether to clone the sound buffer when cloning the sound. Defaults to `false`.
+     * - If `true`, the original sound's buffer is cloned, and the cloned sound will use its own copy.
+     * - If `false`, the sound buffer is shared with the original sound.
+     */
+    cloneBuffer: boolean;
+
+    /**
+     * The output bus for the cloned sound. Defaults to `null`.
+     * - If not set or `null`, the cloned sound uses the original sound's `outBus`.
+     * @see {@link AudioEngineV2.defaultMainBus}
+     */
+    outBus: Nullable<PrimaryAudioBus>;
+}
+
+/**
  * Abstract class representing a static sound.
  *
  * A static sound has a sound buffer that is loaded into memory all at once. This allows it to have more capabilities
@@ -92,8 +113,8 @@ export abstract class StaticSound extends AbstractSound {
      */
     public abstract readonly buffer: StaticSoundBuffer;
 
-    protected constructor(name: string, engine: AudioEngineV2) {
-        super(name, engine);
+    protected constructor(name: string, engine: AudioEngineV2, options: Partial<IStaticSoundOptions>) {
+        super(name, engine, options);
     }
 
     /**
@@ -118,6 +139,11 @@ export abstract class StaticSound extends AbstractSound {
 
     public set loopStart(value: number) {
         this._options.loopStart = value;
+
+        const it = this._instances.values();
+        for (let instance = it.next(); !instance.done; instance = it.next()) {
+            instance.value.loopStart = value;
+        }
     }
 
     /**
@@ -130,6 +156,11 @@ export abstract class StaticSound extends AbstractSound {
 
     public set loopEnd(value: number) {
         this._options.loopEnd = value;
+
+        const it = this._instances.values();
+        for (let instance = it.next(); !instance.done; instance = it.next()) {
+            instance.value.loopEnd = value;
+        }
     }
 
     /**
@@ -166,7 +197,11 @@ export abstract class StaticSound extends AbstractSound {
         }
     }
 
-    protected abstract override _createInstance(): _StaticSoundInstance;
+    /**
+     * Clones the sound.
+     * @param options Options for cloning the sound.
+     */
+    public abstract cloneAsync(options?: Partial<IStaticSoundCloneOptions>): Promise<StaticSound>;
 
     /**
      * Plays the sound.
@@ -175,7 +210,7 @@ export abstract class StaticSound extends AbstractSound {
      */
     public play(options: Partial<IStaticSoundPlayOptions> = {}): void {
         if (this.state === SoundState.Paused) {
-            this.resume();
+            this.resume(options);
             return;
         }
 
@@ -193,6 +228,15 @@ export abstract class StaticSound extends AbstractSound {
         this._afterPlay(instance);
 
         this._stopExcessInstances();
+    }
+
+    /**
+     * Resumes the sound.
+     * - Only options explicitly set here override the paused instance's current options; unset options keep their paused values so playback continues from where it was paused.
+     * @param options The options to use when resuming the sound.
+     */
+    public override resume(options?: Partial<IStaticSoundPlayOptions>): void {
+        super.resume(options);
     }
 
     /**
@@ -215,4 +259,6 @@ export abstract class StaticSound extends AbstractSound {
             instance.stop(options);
         }
     }
+
+    protected abstract override _createInstance(): _StaticSoundInstance;
 }

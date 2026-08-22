@@ -1,27 +1,26 @@
 /* eslint-disable @typescript-eslint/naming-convention */
-import type { Nullable } from "core/types";
+import { type Nullable } from "core/types";
 import { serializeAsTexture, serialize, expandToProperty, serializeAsColor3 } from "core/Misc/decorators";
 import { SerializationHelper } from "core/Misc/decorators.serialization";
-import type { Matrix } from "core/Maths/math.vector";
+import { type Matrix } from "core/Maths/math.vector";
 import { Color3 } from "core/Maths/math.color";
-import type { IAnimatable } from "core/Animations/animatable.interface";
-import type { BaseTexture } from "core/Materials/Textures/baseTexture";
-import type { Texture } from "core/Materials/Textures/texture";
-import type { IEffectCreationOptions } from "core/Materials/effect";
+import { type IAnimatable } from "core/Animations/animatable.interface";
+import { type BaseTexture } from "core/Materials/Textures/baseTexture";
+import { type Texture } from "core/Materials/Textures/texture";
+import { type IEffectCreationOptions } from "core/Materials/effect";
 import { MaterialDefines } from "core/Materials/materialDefines";
 import { PushMaterial } from "core/Materials/pushMaterial";
 import { MaterialFlags } from "core/Materials/materialFlags";
 import { VertexBuffer } from "core/Buffers/buffer";
-import type { AbstractMesh } from "core/Meshes/abstractMesh";
-import type { SubMesh } from "core/Meshes/subMesh";
-import type { Mesh } from "core/Meshes/mesh";
+import { type AbstractMesh } from "core/Meshes/abstractMesh";
+import { type SubMesh } from "core/Meshes/subMesh";
+import { type Mesh } from "core/Meshes/mesh";
 import { Scene } from "core/scene";
 import { RegisterClass } from "core/Misc/typeStore";
+import { ShaderLanguage } from "core/Materials/shaderLanguage";
 
-import "./terrain.fragment";
-import "./terrain.vertex";
 import { EffectFallbacks } from "core/Materials/effectFallbacks";
-import { addClipPlaneUniforms, bindClipPlane } from "core/Materials/clipPlaneMaterialHelper";
+import { AddClipPlaneUniforms, BindClipPlane } from "core/Materials/clipPlaneMaterialHelper";
 import {
     BindBonesParameters,
     BindFogParameters,
@@ -76,37 +75,37 @@ export class TerrainMaterial extends PushMaterial {
     @serializeAsTexture("mixTexture")
     private _mixTexture: BaseTexture;
     @expandToProperty("_markAllSubMeshesAsTexturesDirty")
-    public mixTexture: BaseTexture;
+    public accessor mixTexture: BaseTexture;
 
     @serializeAsTexture("diffuseTexture1")
     private _diffuseTexture1: Texture;
     @expandToProperty("_markAllSubMeshesAsTexturesDirty")
-    public diffuseTexture1: Texture;
+    public accessor diffuseTexture1: Texture;
 
     @serializeAsTexture("diffuseTexture2")
     private _diffuseTexture2: Texture;
     @expandToProperty("_markAllSubMeshesAsTexturesDirty")
-    public diffuseTexture2: Texture;
+    public accessor diffuseTexture2: Texture;
 
     @serializeAsTexture("diffuseTexture3")
     private _diffuseTexture3: Texture;
     @expandToProperty("_markAllSubMeshesAsTexturesDirty")
-    public diffuseTexture3: Texture;
+    public accessor diffuseTexture3: Texture;
 
     @serializeAsTexture("bumpTexture1")
     private _bumpTexture1: Texture;
     @expandToProperty("_markAllSubMeshesAsTexturesDirty")
-    public bumpTexture1: Texture;
+    public accessor bumpTexture1: Texture;
 
     @serializeAsTexture("bumpTexture2")
     private _bumpTexture2: Texture;
     @expandToProperty("_markAllSubMeshesAsTexturesDirty")
-    public bumpTexture2: Texture;
+    public accessor bumpTexture2: Texture;
 
     @serializeAsTexture("bumpTexture3")
     private _bumpTexture3: Texture;
     @expandToProperty("_markAllSubMeshesAsTexturesDirty")
-    public bumpTexture3: Texture;
+    public accessor bumpTexture3: Texture;
 
     @serializeAsColor3()
     public diffuseColor = new Color3(1, 1, 1);
@@ -120,15 +119,23 @@ export class TerrainMaterial extends PushMaterial {
     @serialize("disableLighting")
     private _disableLighting = false;
     @expandToProperty("_markAllSubMeshesAsLightsDirty")
-    public disableLighting: boolean;
+    public accessor disableLighting: boolean;
 
     @serialize("maxSimultaneousLights")
     private _maxSimultaneousLights = 4;
     @expandToProperty("_markAllSubMeshesAsLightsDirty")
-    public maxSimultaneousLights: number;
+    public accessor maxSimultaneousLights: number;
 
-    constructor(name: string, scene?: Scene) {
-        super(name, scene);
+    private _shadersLoaded = false;
+
+    /**
+     * Instantiates a Terrain Material in the given scene
+     * @param name The friendly name of the material
+     * @param scene The scene to add the material to
+     * @param forceGLSL Use the GLSL code generation for the shader (even on WebGPU). Default is false
+     */
+    constructor(name: string, scene?: Scene, forceGLSL = false) {
+        super(name, scene, undefined, forceGLSL);
     }
 
     public override needAlphaBlending(): boolean {
@@ -205,7 +212,19 @@ export class TerrainMaterial extends PushMaterial {
         }
 
         // Misc.
-        PrepareDefinesForMisc(mesh, scene, this._useLogarithmicDepth, this.pointsCloud, this.fogEnabled, this.needAlphaTestingForMesh(mesh), defines);
+        PrepareDefinesForMisc(
+            mesh,
+            scene,
+            this._useLogarithmicDepth,
+            this.pointsCloud,
+            this.fogEnabled,
+            this.needAlphaTestingForMesh(mesh),
+            defines,
+            undefined,
+            undefined,
+            undefined,
+            this._isVertexOutputInvariant
+        );
 
         // Lights
         defines._needNormals = PrepareDefinesForLights(scene, mesh, defines, false, this._maxSimultaneousLights, this._disableLighting);
@@ -293,7 +312,7 @@ export class TerrainMaterial extends PushMaterial {
 
             const uniformBuffers: string[] = [];
 
-            addClipPlaneUniforms(uniforms);
+            AddClipPlaneUniforms(uniforms);
 
             PrepareUniformsAndSamplersList(<IEffectCreationOptions>{
                 uniformsNames: uniforms,
@@ -301,6 +320,7 @@ export class TerrainMaterial extends PushMaterial {
                 samplers: samplers,
                 defines: defines,
                 maxSimultaneousLights: this.maxSimultaneousLights,
+                shaderLanguage: this._shaderLanguage,
             });
 
             subMesh.setEffect(
@@ -316,6 +336,18 @@ export class TerrainMaterial extends PushMaterial {
                         onCompiled: this.onCompiled,
                         onError: this.onError,
                         indexParameters: { maxSimultaneousLights: this.maxSimultaneousLights },
+                        shaderLanguage: this._shaderLanguage,
+                        extraInitializationsAsync: this._shadersLoaded
+                            ? undefined
+                            : async () => {
+                                  if (this.shaderLanguage === ShaderLanguage.WGSL) {
+                                      await Promise.all([import("./wgsl/terrain.vertex"), import("./wgsl/terrain.fragment")]);
+                                  } else {
+                                      await Promise.all([import("./terrain.vertex"), import("./terrain.fragment")]);
+                                  }
+
+                                  this._shadersLoaded = true;
+                              },
                     },
                     engine
                 ),
@@ -401,7 +433,7 @@ export class TerrainMaterial extends PushMaterial {
                 }
             }
             // Clip plane
-            bindClipPlane(effect, this, scene);
+            BindClipPlane(effect, this, scene);
 
             // Point size
             if (this.pointsCloud) {

@@ -1,23 +1,26 @@
-import { Animation } from "core/Animations/animation";
-import { Quaternion, Vector3 } from "core/Maths/math.vector";
-import type { INode } from "./glTFLoaderInterfaces";
-import type { IAnimatable } from "core/Animations/animatable.interface";
+import { Animation } from "core/Animations/animation.pure";
+import { Quaternion, Vector3 } from "core/Maths/math.vector.pure";
+import { type INode } from "./glTFLoaderInterfaces";
+import { type IAnimatable } from "core/Animations/animatable.interface";
 import { SetInterpolationForKey } from "./Extensions/objectModelMapping";
 
 /** @internal */
 export type GetValueFn = (target: any, source: Float32Array, offset: number, scale: number) => any;
 
 /** @internal */
+// eslint-disable-next-line @typescript-eslint/naming-convention
 export function getVector3(_target: any, source: Float32Array, offset: number, scale: number): Vector3 {
     return Vector3.FromArray(source, offset).scaleInPlace(scale);
 }
 
 /** @internal */
+// eslint-disable-next-line @typescript-eslint/naming-convention
 export function getQuaternion(_target: any, source: Float32Array, offset: number, scale: number): Quaternion {
     return Quaternion.FromArray(source, offset).scaleInPlace(scale);
 }
 
 /** @internal */
+// eslint-disable-next-line @typescript-eslint/naming-convention
 export function getWeights(target: INode, source: Float32Array, offset: number, scale: number): Array<number> {
     const value = new Array<number>(target._numMorphTargets!);
     for (let i = 0; i < value.length; i++) {
@@ -39,7 +42,7 @@ export abstract class AnimationPropertyInfo {
 
     protected _buildAnimation(name: string, fps: number, keys: any[]): Animation {
         const babylonAnimation = new Animation(name, this.name, fps, this.type);
-        babylonAnimation.setKeys(keys);
+        babylonAnimation.setKeys(keys, true);
         return babylonAnimation;
     }
 
@@ -71,7 +74,8 @@ export class WeightAnimationPropertyInfo extends AnimationPropertyInfo {
                         value: key.value[targetIndex],
                         outTangent: key.outTangent ? key.outTangent[targetIndex] : undefined,
                         interpolation: key.interpolation,
-                    }))
+                    })),
+                    true
                 );
 
                 if (target._primitiveBabylonMeshes) {

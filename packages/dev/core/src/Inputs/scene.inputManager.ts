@@ -1,19 +1,19 @@
-import type { EventState, Observable, Observer } from "../Misc/observable";
+import { type EventState, type Observable, type Observer } from "../Misc/observable";
 import { PointerInfoPre, PointerInfo, PointerEventTypes } from "../Events/pointerEvents";
-import type { Nullable } from "../types";
+import { type Nullable } from "../types";
 import { AbstractActionManager } from "../Actions/abstractActionManager";
 import { PickingInfo } from "../Collisions/pickingInfo";
-import { Vector2, Matrix } from "../Maths/math.vector";
-import type { AbstractMesh } from "../Meshes/abstractMesh";
+import { Vector2, Matrix } from "../Maths/math.vector.pure";
+import { type AbstractMesh } from "../Meshes/abstractMesh";
 import { Constants } from "../Engines/constants";
 import { ActionEvent } from "../Actions/actionEvent";
 import { KeyboardEventTypes, KeyboardInfoPre, KeyboardInfo } from "../Events/keyboardEvents";
 import { DeviceType, PointerInput } from "../DeviceInput/InputDevices/deviceEnums";
-import type { IKeyboardEvent, IMouseEvent, IPointerEvent } from "../Events/deviceInputEvents";
+import { type IKeyboardEvent, type IMouseEvent, type IPointerEvent } from "../Events/deviceInputEvents";
 import { DeviceSourceManager } from "../DeviceInput/InputDevices/deviceSourceManager";
 import { EngineStore } from "../Engines/engineStore";
 
-import type { Scene } from "../scene";
+import { type Scene } from "../scene";
 import { _ImportHelper } from "core/import.helper";
 
 /** @internal */
@@ -631,7 +631,7 @@ export class InputManager {
 
                 // If we have a delayed click, we need to resolve the TAP event
                 if (this._delayedClicks[btn]) {
-                    const evt = this._delayedClicks[btn]!.evt;
+                    const evt = this._delayedClicks[btn].evt;
                     const type = PointerEventTypes.POINTERTAP;
                     const pi = new PointerInfo(type, evt, this._currentPickResult);
                     if (scene.onPointerObservable.hasObservers() && scene.onPointerObservable.hasSpecificMask(type)) {

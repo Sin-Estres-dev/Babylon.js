@@ -1,23 +1,23 @@
 import { Constants } from "../Engines/constants";
-import type { AbstractEngine } from "../Engines/abstractEngine";
+import { type AbstractEngine } from "../Engines/abstractEngine";
 
-import type { Scene } from "../scene";
-import { Texture } from "../Materials/Textures/texture";
-import type { TextureSize } from "../Materials/Textures/textureCreationOptions";
-import { ProceduralTexture } from "../Materials/Textures/Procedurals/proceduralTexture";
-import type { IProceduralTextureCreationOptions } from "../Materials/Textures/Procedurals/proceduralTexture";
-import { PostProcess } from "../PostProcesses/postProcess";
-import type { PostProcessOptions } from "../PostProcesses/postProcess";
-import { Vector4 } from "../Maths/math.vector";
+import { type Scene } from "../scene";
+import { Texture } from "../Materials/Textures/texture.pure";
+import { type TextureSize } from "../Materials/Textures/textureCreationOptions";
+import { ProceduralTexture, type IProceduralTextureCreationOptions } from "../Materials/Textures/Procedurals/proceduralTexture.pure";
+import { PostProcess, type PostProcessOptions } from "../PostProcesses/postProcess.pure";
+import { Vector3, Vector4 } from "../Maths/math.vector.pure";
 import { RawTexture } from "../Materials/Textures/rawTexture";
-import type { BaseTexture } from "../Materials/Textures/baseTexture";
+import { type BaseTexture } from "../Materials/Textures/baseTexture";
 import { Observable } from "../Misc/observable";
-import type { CubeTexture } from "../Materials/Textures/cubeTexture";
+import { CubeTexture } from "../Materials/Textures/cubeTexture.pure";
 import { ShaderLanguage } from "core/Materials/shaderLanguage";
-import { Engine } from "../Engines/engine";
 import { _WarnImport } from "../Misc/devTools";
-import type { Nullable } from "../types";
+import { type Nullable } from "../types";
 import { EngineStore } from "../Engines/engineStore";
+import { Logger } from "../Misc/logger";
+import { _RetryWithInterval } from "../Misc/timingTools";
+import { RegisterIblCdfGeneratorSceneComponent } from "./iblCdfGeneratorSceneComponent.pure";
 
 /**
  * Build cdf maps to be used for IBL importance sampling.
@@ -28,10 +28,27 @@ export class IblCdfGenerator {
 
     private _cdfyPT: ProceduralTexture;
     private _cdfxPT: ProceduralTexture;
-    private _icdfPT: ProceduralTexture;
+    private _icdfPT: Nullable<ProceduralTexture>;
     private _scaledLuminancePT: ProceduralTexture;
+    private _dominantDirectionPT: ProceduralTexture;
     private _iblSource: Nullable<BaseTexture>;
     private _dummyTexture: RawTexture;
+    private _iblSourceLoadUnsubscribe: Nullable<() => void> = null;
+    private _iblSourceReadyRetryObserver: Nullable<() => void> = null;
+
+    private _cachedDominantDirection: Nullable<Vector3> = null;
+
+    /**
+     * Returns whether the CDF renderer is supported by the current engine
+     */
+    public get isSupported(): boolean {
+        const engine = EngineStore.LastCreatedEngine;
+        if (!engine) {
+            return false;
+        }
+        return engine.getCaps().texelFetch;
+    }
+
     /**
      * Gets the IBL source texture being used by the CDF renderer
      */
@@ -47,24 +64,70 @@ export class IblCdfGenerator {
         if (this._iblSource === source) {
             return;
         }
+
+        this._clearIblSourceReadinessObservers();
         this._disposeTextures();
         this._iblSource = source;
+
         if (!source) {
             return;
         }
-        if (source.isCube) {
-            if (source.isReadyOrNotBlocking()) {
-                this._recreateAssetsFromNewIbl();
-            } else {
-                (source as CubeTexture).onLoadObservable.addOnce(this._recreateAssetsFromNewIbl.bind(this, source));
+
+        const recreateFromObservedSourceIfReady = () => {
+            if (this._iblSource !== source || !this._isIblSourceReady(source)) {
+                return;
             }
-        } else {
-            if (source.isReadyOrNotBlocking()) {
-                this._recreateAssetsFromNewIbl();
-            } else {
-                (source as Texture).onLoadObservable.addOnce(this._recreateAssetsFromNewIbl.bind(this, source));
+
+            this._clearIblSourceReadinessObservers();
+            this._recreateAssetsFromNewIbl();
+        };
+
+        if (this._isIblSourceReady(source)) {
+            this._recreateAssetsFromNewIbl();
+            return;
+        }
+
+        if (source instanceof Texture) {
+            const observer = source.onLoadObservable.addOnce(recreateFromObservedSourceIfReady);
+            if (observer) {
+                this._iblSourceLoadUnsubscribe = () => source.onLoadObservable.remove(observer);
+            }
+        } else if (source instanceof CubeTexture) {
+            const observer = source.onLoadObservable.addOnce(recreateFromObservedSourceIfReady);
+            if (observer) {
+                this._iblSourceLoadUnsubscribe = () => source.onLoadObservable.remove(observer);
             }
         }
+
+        this._iblSourceReadyRetryObserver = _RetryWithInterval(
+            () => this._iblSource !== source || this._isIblSourceReady(source),
+            recreateFromObservedSourceIfReady,
+            undefined,
+            16,
+            30000,
+            false
+        );
+    }
+
+    private _isIblSourceReady(source: BaseTexture): boolean {
+        if (!source.isReadyOrNotBlocking()) {
+            return false;
+        }
+
+        if (!source.isCube) {
+            return true;
+        }
+
+        const internalTexture = source.getInternalTexture();
+        return !!internalTexture && internalTexture.isReady;
+    }
+
+    private _clearIblSourceReadinessObservers() {
+        this._iblSourceReadyRetryObserver?.();
+        this._iblSourceReadyRetryObserver = null;
+
+        this._iblSourceLoadUnsubscribe?.();
+        this._iblSourceLoadUnsubscribe = null;
     }
 
     private _recreateAssetsFromNewIbl() {
@@ -148,9 +211,14 @@ export class IblCdfGenerator {
         if (this._scene) {
             this._engine = this._scene.getEngine();
         }
+        if (!this.isSupported) {
+            Logger.Warn("CDF renderer is not supported by the current engine.");
+            return;
+        }
         const blackPixels = new Uint16Array([0, 0, 0, 255]);
-        this._dummyTexture = new RawTexture(blackPixels, 1, 1, Engine.TEXTUREFORMAT_RGBA, sceneOrEngine, false, false, undefined, Constants.TEXTURETYPE_HALF_FLOAT);
+        this._dummyTexture = new RawTexture(blackPixels, 1, 1, Constants.TEXTUREFORMAT_RGBA, sceneOrEngine, false, false, undefined, Constants.TEXTURETYPE_HALF_FLOAT);
         if (this._scene) {
+            RegisterIblCdfGeneratorSceneComponent(IblCdfGenerator);
             IblCdfGenerator._SceneComponentInitialization(this._scene);
         }
     }
@@ -159,6 +227,13 @@ export class IblCdfGenerator {
      * Observable that triggers when the CDF renderer is ready
      */
     public onGeneratedObservable: Observable<void> = new Observable<void>();
+
+    /**
+     * Observable that triggers when CDF texture references change.
+     * It is raised after disposing textures (so fallback ICDF can be used)
+     * and after creating new textures (so consumers can rebind immediately).
+     */
+    public onTextureChangedObservable: Observable<void> = new Observable<void>();
 
     private _createTextures() {
         const size: TextureSize = this._iblSource ? { width: this._iblSource.getSize().width, height: this._iblSource.getSize().height } : { width: 1, height: 1 };
@@ -175,8 +250,7 @@ export class IblCdfGenerator {
             );
             this._iblSource.name = "Placeholder IBL Source";
         }
-
-        if (this._iblSource!.isCube) {
+        if (this._iblSource.isCube) {
             size.width *= 4;
             size.height *= 2;
             // Force the resolution to be a power of 2 because we rely on the
@@ -214,9 +288,9 @@ export class IblCdfGenerator {
             gammaSpace: false,
             extraInitializationsAsync: async () => {
                 if (isWebGPU) {
-                    await Promise.all([import("../ShadersWGSL/iblIcdf.fragment")]);
+                    await Promise.all([import("../ShadersWGSL/iblIcdf.fragment"), import("../ShadersWGSL/iblDominantDirection.fragment")]);
                 } else {
-                    await Promise.all([import("../Shaders/iblIcdf.fragment")]);
+                    await Promise.all([import("../Shaders/iblIcdf.fragment"), import("../Shaders/iblDominantDirection.fragment")]);
                 }
             },
         };
@@ -269,6 +343,14 @@ export class IblCdfGenerator {
         this._icdfPT.onGeneratedObservable.addOnce(() => {
             this.onGeneratedObservable.notifyObservers();
         });
+
+        this._dominantDirectionPT = new ProceduralTexture("iblDominantDirection", { width: 1, height: 1 }, "iblDominantDirection", this._scene, icdfOptions, false, false);
+        this._dominantDirectionPT.autoClear = false;
+        this._dominantDirectionPT.setTexture("icdfSampler", this._icdfPT);
+        this._dominantDirectionPT.refreshRate = 0;
+        this._dominantDirectionPT.defines = "#define NUM_SAMPLES 32u\n";
+
+        this.onTextureChangedObservable.notifyObservers();
     }
 
     private _disposeTextures() {
@@ -276,6 +358,10 @@ export class IblCdfGenerator {
         this._cdfxPT?.dispose();
         this._icdfPT?.dispose();
         this._scaledLuminancePT?.dispose();
+        this._dominantDirectionPT?.dispose();
+        this._icdfPT = null;
+
+        this.onTextureChangedObservable.notifyObservers();
     }
 
     private _createDebugPass() {
@@ -342,29 +428,82 @@ export class IblCdfGenerator {
      * Explicitly trigger generation of CDF maps when they are ready to render.
      * @returns Promise that resolves when the CDF maps are rendered.
      */
+    // eslint-disable-next-line @typescript-eslint/promise-function-async
     public renderWhenReady(): Promise<void> {
-        // Once the textures are generated, notify that they are ready to use.
-        this._icdfPT.onGeneratedObservable.addOnce(() => {
-            this.onGeneratedObservable.notifyObservers();
+        this._cachedDominantDirection = null;
+        // Even if a IBL source must be set before calling this function, _icdfPT may not yet be created because the creation may be asynchronous (see @set iblSource).
+        const icdfPTPromise = new Promise((resolve, reject) => {
+            _RetryWithInterval(
+                () => !!this._icdfPT,
+                () => resolve(void 0),
+                () => reject(new Error("Waiting for _icdfPT creation failed"))
+            );
         });
-        const promises: Array<Promise<void>> = [];
-        const renderTargets: Array<ProceduralTexture> = [this._cdfyPT, this._cdfxPT, this._scaledLuminancePT, this._icdfPT];
-        for (const target of renderTargets) {
-            promises.push(
-                new Promise((resolve) => {
-                    if (target.isReady()) {
-                        resolve();
-                    } else {
-                        target.getEffect().executeWhenCompiled(() => {
+
+        // eslint-disable-next-line github/no-then, @typescript-eslint/promise-function-async
+        return icdfPTPromise.then(() => {
+            const icdfTexture = this._icdfPT;
+            const promises: Array<Promise<void>> = [];
+            const renderTargets: Array<ProceduralTexture> = [this._cdfyPT, this._cdfxPT, this._scaledLuminancePT, icdfTexture!];
+            for (const target of renderTargets) {
+                promises.push(
+                    new Promise((resolve) => {
+                        if (target.isReady()) {
                             resolve();
+                        } else {
+                            target.getEffect().executeWhenCompiled(() => {
+                                resolve();
+                            });
+                        }
+                    })
+                );
+            }
+            // eslint-disable-next-line github/no-then
+            return Promise.all(promises).then(() => {
+                for (const target of renderTargets) {
+                    target.render();
+                }
+            });
+        });
+    }
+
+    /**
+     * Finds the average direction of the highest intensity areas of the IBL source
+     * @returns Async promise that resolves to the dominant direction of the IBL source
+     */
+    // eslint-disable-next-line @typescript-eslint/promise-function-async
+    public findDominantDirection(): Promise<Vector3> {
+        if (this._cachedDominantDirection) {
+            return Promise.resolve(this._cachedDominantDirection);
+        }
+        return new Promise((resolve) => {
+            this._dominantDirectionPT.onGeneratedObservable.addOnce(() => {
+                const data = new Float32Array(4);
+                // eslint-disable-next-line @typescript-eslint/no-floating-promises, github/no-then
+                this._dominantDirectionPT.readPixels(0, 0, data, true)!.then(() => {
+                    const dominantDirection = new Vector3(data[0], data[1], data[2]);
+                    this._cachedDominantDirection = dominantDirection;
+                    resolve(dominantDirection);
+                });
+            });
+            if (this.isReady()) {
+                if (this._dominantDirectionPT.isReady()) {
+                    this._dominantDirectionPT.render();
+                } else {
+                    this._dominantDirectionPT.getEffect().executeWhenCompiled(() => {
+                        this._dominantDirectionPT.render();
+                    });
+                }
+            } else {
+                this.onGeneratedObservable.addOnce(() => {
+                    if (this._dominantDirectionPT.isReady()) {
+                        this._dominantDirectionPT.render();
+                    } else {
+                        this._dominantDirectionPT.getEffect().executeWhenCompiled(() => {
+                            this._dominantDirectionPT.render();
                         });
                     }
-                })
-            );
-        }
-        return Promise.all(promises).then(() => {
-            for (const target of renderTargets) {
-                target.render();
+                });
             }
         });
     }
@@ -373,6 +512,7 @@ export class IblCdfGenerator {
      * Disposes the CDF renderer and associated resources
      */
     public dispose() {
+        this._clearIblSourceReadinessObservers();
         this._disposeTextures();
         this._dummyTexture.dispose();
         if (this._debugPass) {

@@ -1,18 +1,16 @@
-import { Quaternion, Vector3, Matrix } from "../../../Maths/math.vector";
-import type { IPhysicsEnginePlugin, PhysicsImpostorJoint } from "../IPhysicsEnginePlugin";
+import { Quaternion, Vector3, Matrix } from "../../../Maths/math.vector.pure";
+import { type IPhysicsEnginePlugin, type PhysicsImpostorJoint } from "../IPhysicsEnginePlugin";
 import { Logger } from "../../../Misc/logger";
-import type { IPhysicsEnabledObject } from "../physicsImpostor";
-import { PhysicsImpostor } from "../physicsImpostor";
-import type { IMotorEnabledJoint, DistanceJointData } from "../physicsJoint";
-import { PhysicsJoint } from "../physicsJoint";
-import { VertexBuffer } from "../../../Buffers/buffer";
+import { type IPhysicsEnabledObject, PhysicsImpostor } from "../physicsImpostor.pure";
+import { type IMotorEnabledJoint, type DistanceJointData, PhysicsJoint } from "../physicsJoint";
+import { VertexBuffer } from "../../../Buffers/buffer.pure";
 import { VertexData } from "../../../Meshes/mesh.vertexData";
-import type { Nullable } from "../../../types";
-import type { AbstractMesh } from "../../../Meshes/abstractMesh";
-import type { Mesh } from "../../../Meshes/mesh";
-import { ExtrudeShape } from "../../../Meshes/Builders/shapeBuilder";
-import { CreateLines } from "../../../Meshes/Builders/linesBuilder";
-import type { LinesMesh } from "../../../Meshes/linesMesh";
+import { type Nullable } from "../../../types";
+import { type AbstractMesh } from "../../../Meshes/abstractMesh";
+import { type Mesh } from "../../../Meshes/mesh";
+import { ExtrudeShape } from "../../../Meshes/Builders/shapeBuilder.pure";
+import { CreateLines } from "../../../Meshes/Builders/linesBuilder.pure";
+import { type LinesMesh } from "../../../Meshes/linesMesh";
 import { PhysicsRaycastResult } from "../../physicsRaycastResult";
 import { WithinEpsilon } from "../../../Maths/math.scalar.functions";
 import { Epsilon } from "../../../Maths/math.constants";
@@ -29,6 +27,7 @@ export class AmmoJSPlugin implements IPhysicsEnginePlugin {
     /**
      * Reference to the Ammo library
      */
+    // eslint-disable-next-line @typescript-eslint/naming-convention
     public bjsAMMO: any = {};
     /**
      * Created ammoJS world which physics bodies are added to
@@ -56,6 +55,7 @@ export class AmmoJSPlugin implements IPhysicsEnginePlugin {
     private _tmpAmmoVectorC: any;
     private _tmpAmmoVectorD: any;
     private _tmpContactCallbackResult = false;
+    // eslint-disable-next-line @typescript-eslint/naming-convention
     private _tmpAmmoVectorRCA: any;
     private _tmpAmmoVectorRCB: any;
     private _raycastResult: PhysicsRaycastResult;
@@ -308,7 +308,7 @@ export class AmmoJSPlugin implements IPhysicsEnginePlugin {
         let node: any;
         let nodePositions: any;
         let x, y, z: number;
-        const path: Array<Vector3> = new Array();
+        const path: Array<Vector3> = [];
         for (let n = 0; n < nbVertices; n++) {
             node = bodyVertices.at(n);
             nodePositions = node.get_m_x();
@@ -367,17 +367,17 @@ export class AmmoJSPlugin implements IPhysicsEnginePlugin {
             vertexNormals[3 * n + 2] = nz;
         }
 
-        const vertex_data = new VertexData();
+        const vertexData = new VertexData();
 
-        vertex_data.positions = vertexPositions;
-        vertex_data.normals = vertexNormals;
-        vertex_data.uvs = object.getVerticesData(VertexBuffer.UVKind);
-        vertex_data.colors = object.getVerticesData(VertexBuffer.ColorKind);
+        vertexData.positions = vertexPositions;
+        vertexData.normals = vertexNormals;
+        vertexData.uvs = object.getVerticesData(VertexBuffer.UVKind);
+        vertexData.colors = object.getVerticesData(VertexBuffer.ColorKind);
         if (object && object.getIndices) {
-            vertex_data.indices = object.getIndices();
+            vertexData.indices = object.getIndices();
         }
 
-        vertex_data.applyToMesh(<Mesh>object);
+        vertexData.applyToMesh(<Mesh>object);
     }
 
     private _tmpMatrix = new Matrix();
@@ -736,10 +736,6 @@ export class AmmoJSPlugin implements IPhysicsEnginePlugin {
     private _softVertexData(impostor: PhysicsImpostor): VertexData {
         const object = impostor.object;
         if (object && object.getIndices && object.getWorldMatrix && object.getChildMeshes) {
-            let indices = object.getIndices();
-            if (!indices) {
-                indices = [];
-            }
             let vertexPositions = object.getVerticesData(VertexBuffer.PositionKind);
             if (!vertexPositions) {
                 vertexPositions = [];
@@ -760,24 +756,24 @@ export class AmmoJSPlugin implements IPhysicsEnginePlugin {
                 newNorms.push(n.x, n.y, n.z);
             }
 
-            const vertex_data = new VertexData();
+            const vertexData = new VertexData();
 
-            vertex_data.positions = newPoints;
-            vertex_data.normals = newNorms;
-            vertex_data.uvs = object.getVerticesData(VertexBuffer.UVKind);
-            vertex_data.colors = object.getVerticesData(VertexBuffer.ColorKind);
+            vertexData.positions = newPoints;
+            vertexData.normals = newNorms;
+            vertexData.uvs = object.getVerticesData(VertexBuffer.UVKind);
+            vertexData.colors = object.getVerticesData(VertexBuffer.ColorKind);
             if (object && object.getIndices) {
-                vertex_data.indices = object.getIndices();
+                vertexData.indices = object.getIndices();
             }
 
-            vertex_data.applyToMesh(<Mesh>object);
+            vertexData.applyToMesh(<Mesh>object);
 
             object.position = Vector3.Zero();
             object.rotationQuaternion = null;
             object.rotation = Vector3.Zero();
             object.computeWorldMatrix(true);
 
-            return vertex_data;
+            return vertexData;
         }
         return VertexData.ExtractFromMesh(<Mesh>object);
     }
@@ -795,9 +791,9 @@ export class AmmoJSPlugin implements IPhysicsEnginePlugin {
                 indices = [];
             }
 
-            const vertex_data = this._softVertexData(impostor);
-            const vertexPositions = vertex_data.positions;
-            const vertexNormals = vertex_data.normals;
+            const vertexData = this._softVertexData(impostor);
+            const vertexPositions = vertexData.positions;
+            const vertexNormals = vertexData.normals;
 
             if (vertexPositions === null || vertexNormals === null) {
                 return new this.bjsAMMO.btCompoundShape();
@@ -836,14 +832,9 @@ export class AmmoJSPlugin implements IPhysicsEnginePlugin {
     private _createCloth(impostor: PhysicsImpostor) {
         const object = impostor.object;
         if (object && object.getIndices) {
-            let indices = object.getIndices();
-            if (!indices) {
-                indices = [];
-            }
-
-            const vertex_data = this._softVertexData(impostor);
-            const vertexPositions = vertex_data.positions;
-            const vertexNormals = vertex_data.normals;
+            const vertexData = this._softVertexData(impostor);
+            const vertexPositions = vertexData.positions;
+            const vertexNormals = vertexData.normals;
 
             if (vertexPositions === null || vertexNormals === null) {
                 return new this.bjsAMMO.btCompoundShape();
@@ -881,16 +872,16 @@ export class AmmoJSPlugin implements IPhysicsEnginePlugin {
     private _createRope(impostor: PhysicsImpostor) {
         let len: number;
         let segments: number;
-        const vertex_data = this._softVertexData(impostor);
-        const vertexPositions = vertex_data.positions;
-        const vertexNormals = vertex_data.normals;
+        const vertexData = this._softVertexData(impostor);
+        const vertexPositions = vertexData.positions;
+        const vertexNormals = vertexData.normals;
 
         if (vertexPositions === null || vertexNormals === null) {
             return new this.bjsAMMO.btCompoundShape();
         }
 
         //force the mesh to be updatable
-        vertex_data.applyToMesh(<Mesh>impostor.object, true);
+        vertexData.applyToMesh(<Mesh>impostor.object, true);
 
         impostor._isFromLine = true;
 

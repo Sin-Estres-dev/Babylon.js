@@ -1,6 +1,11 @@
-// _____________________________ Diffuse ________________________________________
+ 
+ // _____________________________ Diffuse ________________________________________
 vec3 finalDiffuse = diffuseBase;
 finalDiffuse *= surfaceAlbedo;
+
+#if defined(SS_REFRACTION) && !defined(UNLIT) && !defined(LEGACY_SPECULAR_ENERGY_CONSERVATION)
+    finalDiffuse *= subSurfaceOut.refractionOpacity;
+#endif
 #if defined(SS_TRANSLUCENCY) && !defined(UNLIT)
     finalDiffuse += diffuseTransmissionBase;
 #endif
@@ -14,7 +19,7 @@ finalAmbient *= surfaceAlbedo.rgb;
 // _____________________________ Emissive ________________________________________
 vec3 finalEmissive = vEmissiveColor;
 #ifdef EMISSIVE
-vec3 emissiveColorTex = texture2D(emissiveSampler, vEmissiveUV + uvOffset).rgb;
+vec3 emissiveColorTex = TEXRD(emissiveSampler, vEmissiveUV + uvOffset).rgb;
 #ifdef GAMMAEMISSIVE
     finalEmissive *= toLinearSpace(emissiveColorTex.rgb);
 #else

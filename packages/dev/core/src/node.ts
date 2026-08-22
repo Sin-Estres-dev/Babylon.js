@@ -1,24 +1,23 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
-import type { Scene } from "./scene";
-import type { Nullable } from "./types";
-import { Matrix, Vector3 } from "./Maths/math.vector";
-import type { AbstractEngine } from "./Engines/abstractEngine";
-import type { IBehaviorAware, Behavior } from "./Behaviors/behavior";
+import { type Scene } from "./scene";
+import { type Nullable } from "./types";
+import { Matrix, Vector3 } from "./Maths/math.vector.pure";
+import { type AbstractEngine } from "./Engines/abstractEngine";
+import { type IBehaviorAware, type Behavior } from "./Behaviors/behavior";
 import { serialize } from "./Misc/decorators";
-import type { Observer } from "./Misc/observable";
-import { Observable } from "./Misc/observable";
+import { type Observer, Observable } from "./Misc/observable";
 import { EngineStore } from "./Engines/engineStore";
 import { _WarnImport } from "./Misc/devTools";
-import type { AbstractActionManager } from "./Actions/abstractActionManager";
-import type { IInspectable } from "./Misc/iInspectable";
-import type { IAccessibilityTag } from "./IAccessibilityTag";
-import type { AnimationRange } from "./Animations/animationRange";
-import type { AnimationPropertiesOverride } from "./Animations/animationPropertiesOverride";
-import type { AbstractMesh } from "./Meshes/abstractMesh";
-import type { Animation } from "./Animations/animation";
-import type { Animatable } from "./Animations/animatable.core";
+import { type AbstractActionManager } from "./Actions/abstractActionManager";
+import { type IInspectable } from "./Misc/iInspectable";
+import { type IAccessibilityTag } from "./IAccessibilityTag";
+import { type AnimationRange } from "./Animations/animationRange";
+import { type AnimationPropertiesOverride } from "./Animations/animationPropertiesOverride";
+import { type AbstractMesh } from "./Meshes/abstractMesh";
+import { type Animation } from "./Animations/animation";
+import { type Animatable } from "./Animations/animatable.core";
 import { SerializationHelper } from "./Misc/decorators.serialization";
-import type { IAssetContainer } from "./IAssetContainer";
+import { type IAssetContainer } from "./IAssetContainer";
 
 /**
  * Defines how a node can be built from a string name.
@@ -34,7 +33,11 @@ class _InternalNodeDataInfo {
     public _isParentEnabled = true;
     public _isReady = true;
     public _onEnabledStateChangedObservable = new Observable<boolean>();
+    // Lazily allocated so nodes that never observe effective enabled changes pay no allocation cost.
+    public _onEffectiveEnabledStateChangedObservable: Nullable<Observable<boolean>> = null;
     public _onClonedObservable = new Observable<Node>();
+    public _inheritVisibility = false;
+    public _isVisible = true;
 }
 
 /**
@@ -76,7 +79,7 @@ export class Node implements IBehaviorAware<Node> {
             return null;
         }
 
-        return constructorFunc(name, scene, options);
+        return constructorFunc(name, scene, options) as Nullable<() => Node>;
     }
 
     private _nodeDataStorage = new _InternalNodeDataInfo();
@@ -262,6 +265,34 @@ export class Node implements IBehaviorAware<Node> {
     }
 
     /**
+     * If set to true, this node, when renderable, will only be visible if its parent(s) are also visible.
+     * @default false
+     */
+    public get inheritVisibility(): boolean {
+        return this._nodeDataStorage._inheritVisibility;
+    }
+
+    public set inheritVisibility(value: boolean) {
+        this._nodeDataStorage._inheritVisibility = value;
+    }
+
+    /**
+     * Gets or sets a boolean indicating whether this node is visible, either this node itself when it is renderable or its renderable child nodes when `inheritVisibility` is true.
+     * @default true
+     */
+    public get isVisible(): boolean {
+        if (this.inheritVisibility && this._parentNode && !this._parentNode.isVisible) {
+            return false;
+        }
+
+        return this._nodeDataStorage._isVisible;
+    }
+
+    public set isVisible(value: boolean) {
+        this._nodeDataStorage._isVisible = value;
+    }
+
+    /**
      * @internal
      */
     public _serializeAsParent(serializationObject: any): void {
@@ -332,10 +363,21 @@ export class Node implements IBehaviorAware<Node> {
     }
 
     /**
-     * An event triggered when the enabled state of the node changes
+     * An event triggered when the enabled state of the node changes.
+     * This only reflects changes to the node's own enabled flag (as set via {@link setEnabled}), not changes inherited from an ancestor.
+     * Use {@link onEffectiveEnabledStateChangedObservable} to also be notified when an ancestor's enabled state changes the effective enabled state.
      */
     public get onEnabledStateChangedObservable(): Observable<boolean> {
         return this._nodeDataStorage._onEnabledStateChangedObservable;
+    }
+
+    /**
+     * An event triggered when the effective enabled state of the node changes, i.e. whenever the value returned by {@link isEnabled} changes.
+     * Unlike {@link onEnabledStateChangedObservable}, this fires for changes caused by an ancestor's enabled state as well as this node's own state.
+     * The observable is created on first access, so no cost is incurred for nodes that never observe it.
+     */
+    public get onEffectiveEnabledStateChangedObservable(): Observable<boolean> {
+        return (this._nodeDataStorage._onEffectiveEnabledStateChangedObservable ??= new Observable<boolean>());
     }
 
     /**
@@ -400,7 +442,10 @@ export class Node implements IBehaviorAware<Node> {
         if (this._scene.isLoading && !attachImmediately) {
             // We defer the attach when the scene will be loaded
             this._scene.onDataLoadedObservable.addOnce(() => {
-                behavior.attach(this);
+                // Make sure the behavior has not been removed.
+                if (this._behaviors.includes(behavior)) {
+                    behavior.attach(this);
+                }
             });
         } else {
             behavior.attach(this);
@@ -423,8 +468,12 @@ export class Node implements IBehaviorAware<Node> {
             return this;
         }
 
-        this._behaviors[index].detach();
+        // Remove the behavior from the array before calling detach so that any reentrant
+        // removeBehavior calls performed during detach (e.g. when a behavior owns and removes
+        // child behaviors of its own) operate on a consistent array and do not invalidate
+        // the index used for splicing here. See issue #18537.
         this._behaviors.splice(index, 1);
+        behavior.detach();
 
         return this;
     }
@@ -577,6 +626,9 @@ export class Node implements IBehaviorAware<Node> {
      * If the node has a parent, all ancestors will be checked and false will be returned if any are false (not enabled), otherwise will return true
      * @param checkAncestors indicates if this method should check the ancestors. The default is to check the ancestors. If set to false, the method will return the value of this node without checking ancestors
      * @returns whether this node (and its parent) is enabled
+     * @remarks
+     * To observe changes to the value returned when calling this with `checkAncestors` set to true (the default, i.e. the effective enabled state), subscribe to {@link onEffectiveEnabledStateChangedObservable}.
+     * To observe changes to the value returned when calling this with `checkAncestors` set to false (i.e. this node's own enabled state only), subscribe to {@link onEnabledStateChangedObservable}.
      */
     public isEnabled(checkAncestors: boolean = true): boolean {
         if (checkAncestors === false) {
@@ -590,13 +642,38 @@ export class Node implements IBehaviorAware<Node> {
         return this._nodeDataStorage._isParentEnabled;
     }
 
+    /**
+     * Whether the effective enabled observable exists and has at least one observer.
+     * Used to skip the extra work of tracking effective enabled transitions when nobody is listening.
+     * @returns true if the effective enabled observable exists and has at least one observer, false otherwise
+     */
+    private _hasEffectiveEnabledStateObservers(): boolean {
+        const observable = this._nodeDataStorage._onEffectiveEnabledStateChangedObservable;
+        return !!observable && observable.hasObservers();
+    }
+
     /** @internal */
     protected _syncParentEnabledState() {
+        // Only track the effective enabled transition when a listener is attached to this specific node.
+        // When untracked, the previous state is null to make it clear it is not a real enabled value.
+        const notify = this._hasEffectiveEnabledStateObservers();
+        const wasEnabled = notify ? this.isEnabled() : null;
+
         this._nodeDataStorage._isParentEnabled = this._parentNode ? this._parentNode.isEnabled() : true;
 
         if (this._children) {
             for (const c of this._children) {
                 c._syncParentEnabledState(); // Force children to update accordingly
+            }
+        }
+
+        // An ancestor's enabled change (or a re-parent) can change this node's effective enabled state
+        // without its own flag changing. Notify observers of that inherited transition here. The direct
+        // setEnabled case is handled in setEnabled itself, so it does not double-fire from here.
+        if (notify) {
+            const isEnabled = this.isEnabled();
+            if (isEnabled !== wasEnabled) {
+                this._nodeDataStorage._onEffectiveEnabledStateChangedObservable!.notifyObservers(isEnabled);
             }
         }
     }
@@ -609,9 +686,22 @@ export class Node implements IBehaviorAware<Node> {
         if (this._nodeDataStorage._isEnabled === value) {
             return;
         }
+        // Capture the effective state before mutating so we can report if the current node's effective
+        // enabled state changed as a result of this direct change.
+        // When untracked, the previous state is null to make it clear it is not a real enabled value.
+        const notifyEffective = this._hasEffectiveEnabledStateObservers();
+        const wasEffectivelyEnabled = notifyEffective ? this.isEnabled() : null;
+
         this._nodeDataStorage._isEnabled = value;
         this._syncParentEnabledState();
         this._nodeDataStorage._onEnabledStateChangedObservable.notifyObservers(value);
+
+        if (notifyEffective) {
+            const isEnabled = this.isEnabled();
+            if (isEnabled !== wasEffectivelyEnabled) {
+                this._nodeDataStorage._onEffectiveEnabledStateChangedObservable!.notifyObservers(isEnabled);
+            }
+        }
     }
 
     /**
@@ -931,6 +1021,8 @@ export class Node implements IBehaviorAware<Node> {
         this.onDisposeObservable.clear();
 
         this.onEnabledStateChangedObservable.clear();
+        // Access the backing field directly to avoid lazily allocating the observable during disposal.
+        this._nodeDataStorage._onEffectiveEnabledStateChangedObservable?.clear();
         this.onClonedObservable.clear();
 
         // Behaviors

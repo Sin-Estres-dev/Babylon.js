@@ -1,21 +1,19 @@
-import { Mesh } from "./mesh";
-import type { IDisposable, Scene } from "core/scene";
-import type { IVertexDataLike } from "./mesh.vertexData";
-import { VertexData } from "./mesh.vertexData";
-import { VertexBuffer } from "../Buffers/buffer";
+import { Mesh } from "./mesh.pure";
+import { type IDisposable, type Scene } from "core/scene";
+import { type IVertexDataLike, VertexData } from "./mesh.vertexData";
+import { VertexBuffer } from "../Buffers/buffer.pure";
 import { Logger } from "core/Misc/logger";
-import { MultiMaterial } from "core/Materials/multiMaterial";
+import { Constants } from "core/Engines/constants";
+import { MultiMaterial } from "core/Materials/multiMaterial.pure";
 import { SubMesh } from "./subMesh";
-import type { Material } from "core/Materials/material";
+import { type Material } from "core/Materials/material";
 import { _LoadScriptModuleAsync } from "core/Misc/tools.internals";
-import type { FloatArray, Nullable } from "core/types";
-import type { Matrix } from "core/Maths/math.vector";
-import { Vector3 } from "core/Maths/math.vector";
+import { type FloatArray, type Nullable } from "core/types";
+import { type Matrix, Vector3 } from "core/Maths/math.vector.pure";
 
 /**
  * Main manifold library
  */
-// eslint-disable-next-line @typescript-eslint/naming-convention
 let Manifold: any;
 
 /**
@@ -27,7 +25,6 @@ let ManifoldPromise: Promise<{ Manifold: any; Mesh: any }>;
 /**
  * Manifold mesh
  */
-// eslint-disable-next-line @typescript-eslint/naming-convention
 let ManifoldMesh: any;
 
 /**
@@ -87,6 +84,7 @@ interface IManifoldMesh {
     vertProperties: Float32Array;
     triVerts: Uint32Array;
     runIndex: Uint32Array;
+    // eslint-disable-next-line @typescript-eslint/naming-convention
     runOriginalID: Uint32Array;
     numRun: number;
 }
@@ -162,9 +160,8 @@ export class CSG2 implements IDisposable {
      */
     public printDebug() {
         Logger.Log("Genus:" + this._manifold.genus());
-        const properties = this._manifold.getProperties();
-        Logger.Log("Volume:" + properties.volume);
-        Logger.Log("surface area:" + properties.surfaceArea);
+        Logger.Log("Volume:" + this._manifold.volume());
+        Logger.Log("surface area:" + this._manifold.surfaceArea());
     }
 
     /**
@@ -231,6 +228,10 @@ export class CSG2 implements IDisposable {
         // Rebuild mesh from vertex data
         const output = new Mesh(name, scene);
         vertexData.applyToMesh(output);
+
+        if (!vertexCount) {
+            throw new Error("Unable to build a mesh. Manifold has 0 vertex");
+        }
 
         // Center mesh
         if (localOptions.centerMesh) {
@@ -308,6 +309,7 @@ export class CSG2 implements IDisposable {
             }
         }
 
+        // eslint-disable-next-line @typescript-eslint/naming-convention
         const manifoldMesh = new ManifoldMesh({ numProp: numProp, vertProperties, triVerts, runIndex, runOriginalID });
         manifoldMesh.merge();
 
@@ -315,21 +317,28 @@ export class CSG2 implements IDisposable {
         try {
             returnValue = new CSG2(new Manifold(manifoldMesh), numProp, structure);
         } catch (e) {
-            throw new Error("Error while creating the CSG: " + e.message);
+            throw new Error("Error while creating the CSG: " + e.message, { cause: e });
         }
 
         return returnValue;
     }
 
-    private static _Construct(data: IVertexDataLike, worldMatrix: Nullable<Matrix>, runIndex?: Uint32Array, runOriginalID?: Uint32Array) {
+    private static _Construct(data: IVertexDataLike, worldMatrix: Nullable<Matrix>, runIndex?: Uint32Array, runOriginalID?: Uint32Array, invertWinding = false) {
         // Create the MeshGL for I/O with Manifold library.
         const triVerts = new Uint32Array(data.indices!.length);
 
-        // Revert order
-        for (let i = 0; i < data.indices!.length; i += 3) {
-            triVerts[i] = data.indices![i + 2];
-            triVerts[i + 1] = data.indices![i + 1];
-            triVerts[i + 2] = data.indices![i];
+        if (invertWinding) {
+            // The mesh winding is reflected relative to Babylon's default winding for the
+            // current handedness (e.g. a glTF mesh in a right-handed scene). Keep the
+            // original order so Manifold always receives consistently outward-wound input.
+            triVerts.set(data.indices!);
+        } else {
+            // Revert order to match Manifold's expected winding for Babylon-default meshes
+            for (let i = 0; i < data.indices!.length; i += 3) {
+                triVerts[i] = data.indices![i + 2];
+                triVerts[i + 1] = data.indices![i + 1];
+                triVerts[i + 2] = data.indices![i];
+            }
         }
 
         const tempVector3 = new Vector3();
@@ -365,8 +374,16 @@ export class CSG2 implements IDisposable {
         }
 
         // UVs
+        const uvKindToPropertyName: { [key: string]: string } = {
+            [VertexBuffer.UVKind]: "uvs",
+            [VertexBuffer.UV2Kind]: "uvs2",
+            [VertexBuffer.UV3Kind]: "uvs3",
+            [VertexBuffer.UV4Kind]: "uvs4",
+            [VertexBuffer.UV5Kind]: "uvs5",
+            [VertexBuffer.UV6Kind]: "uvs6",
+        };
         for (const kind of [VertexBuffer.UVKind, VertexBuffer.UV2Kind, VertexBuffer.UV3Kind, VertexBuffer.UV4Kind, VertexBuffer.UV5Kind, VertexBuffer.UV6Kind]) {
-            const sourceUV = (data as any)[kind === VertexBuffer.UVKind ? "uvs" : kind];
+            const sourceUV = (data as any)[uvKindToPropertyName[kind]];
             if (sourceUV) {
                 numProp += 2;
                 structure.push({ stride: 2, kind: kind, data: sourceUV });
@@ -447,7 +464,26 @@ export class CSG2 implements IDisposable {
             uvs5: mesh.getVerticesData(VertexBuffer.UV5Kind),
             uvs6: mesh.getVerticesData(VertexBuffer.UV6Kind),
         };
-        return this._Construct(data, ignoreWorldMatrix ? null : worldMatrix, runIndex, runOriginalID);
+        // Manifold requires consistently outward-wound (positive volume) input. Babylon
+        // meshes can be wound either way depending on their source: a default mesh uses the
+        // engine's winding for the current handedness, while an imported mesh (e.g. glTF)
+        // keeps its own winding and compensates through sideOrientation. Detect when the
+        // effective world-space winding is reflected relative to the default so Manifold's
+        // input orientation stays consistent across all sources. This fixes CSG operations
+        // in right-handed scenes and with negative-determinant (mirrored) world matrices.
+        // Use the same effective material the renderer binds (mesh.material falling back to
+        // the scene default) so an explicit sideOrientation override is honored, and reuse
+        // the cached world-matrix determinant.
+        let effectiveOrientation = sourceMaterial.sideOrientation !== null ? sourceMaterial.sideOrientation : mesh.sideOrientation;
+        if (!ignoreWorldMatrix && mesh._getWorldMatrixDeterminant() < 0) {
+            effectiveOrientation =
+                effectiveOrientation === Constants.MATERIAL_ClockWiseSideOrientation
+                    ? Constants.MATERIAL_CounterClockWiseSideOrientation
+                    : Constants.MATERIAL_ClockWiseSideOrientation;
+        }
+        const invertWinding = (effectiveOrientation === Constants.MATERIAL_CounterClockWiseSideOrientation) === mesh.getScene().useRightHandedSystem;
+
+        return this._Construct(data, ignoreWorldMatrix ? null : worldMatrix, runIndex, runOriginalID, invertWinding);
     }
 }
 
@@ -465,7 +501,7 @@ export function IsCSG2Ready() {
  */
 export async function InitializeCSG2Async(options?: Partial<ICSG2Options>) {
     const localOptions = {
-        manifoldUrl: "https://unpkg.com/manifold-3d@3.0.1",
+        manifoldUrl: "https://unpkg.com/manifold-3d@3.4.0",
         ...options,
     };
 
@@ -493,6 +529,7 @@ export async function InitializeCSG2Async(options?: Partial<ICSG2Options>) {
         );
 
         const result = await ManifoldPromise;
+        // eslint-disable-next-line require-atomic-updates
         Manifold = result.Manifold;
         ManifoldMesh = result.Mesh;
     }

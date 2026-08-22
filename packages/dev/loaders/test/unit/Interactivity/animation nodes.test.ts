@@ -2,7 +2,7 @@ import { Constants, NullEngine } from "core/Engines";
 import { Scene } from "core/scene";
 import { FlowGraphCoordinator } from "core/FlowGraph/flowGraphCoordinator";
 import { Vector3 } from "core/Maths";
-import { ArcRotateCamera } from "core/Cameras";
+import { ArcRotateCamera } from "core/Cameras/arcRotateCamera";
 import { Logger } from "core/Misc";
 import { ParseFlowGraphAsync } from "core/FlowGraph";
 import { InteractivityGraphToFlowGraphParser } from "loaders/glTF/2.0/Extensions/KHR_interactivity/interactivityGraphParser";
@@ -17,8 +17,8 @@ import { Animation } from "core/Animations/animation";
 describe("Interactivity/animation nodes", () => {
     let engine: NullEngine;
     let scene: Scene;
-    const log: jest.SpyInstance = jest.spyOn(Logger, "Log").mockImplementation(() => {});
-    const errorLog: jest.SpyInstance = jest.spyOn(Logger, "Error").mockImplementation(() => {});
+    const log: ReturnType<typeof vi.spyOn> = vi.spyOn(Logger, "Log").mockImplementation(() => {});
+    const errorLog: ReturnType<typeof vi.spyOn> = vi.spyOn(Logger, "Error").mockImplementation(() => {});
     let renderInterval: any;
 
     async function generateSimpleNodeGraph(
@@ -47,11 +47,7 @@ describe("Interactivity/animation nodes", () => {
         };
 
         const pathConverter = GetPathToObjectConverter(mockGltf);
-        const i2fg = new InteractivityGraphToFlowGraphParser(ig, mockGltf, {
-            parent: {
-                targetFps: 60,
-            },
-        } as unknown as any);
+        const i2fg = new InteractivityGraphToFlowGraphParser(ig, mockGltf);
         const json = i2fg.serializeToFlowGraph();
         const coordinator = new FlowGraphCoordinator({ scene });
         const graph = await ParseFlowGraphAsync(json, { coordinator, pathConverter });
@@ -85,8 +81,8 @@ describe("Interactivity/animation nodes", () => {
         const ag = new AnimationGroup("test");
         ag.to = 10;
         // spy on the start, reset and stop functions
-        const startSpy = jest.spyOn(ag, "start");
-        const stopSpy = jest.spyOn(ag, "stop");
+        const startSpy = vi.spyOn(ag, "start");
+        const stopSpy = vi.spyOn(ag, "stop");
         const gltf = {
             animations: [
                 {
@@ -125,8 +121,8 @@ describe("Interactivity/animation nodes", () => {
         const ag = new AnimationGroup("test");
         ag.to = 600; // 600 frames mean 10 seconds at 60fps
         // spy on the start, reset and stop functions
-        const startSpy = jest.spyOn(ag, "start");
-        const stopSpy = jest.spyOn(ag, "stop");
+        const startSpy = vi.spyOn(ag, "start");
+        const stopSpy = vi.spyOn(ag, "stop");
         const gltf = {
             animations: [
                 {
@@ -173,13 +169,127 @@ describe("Interactivity/animation nodes", () => {
         expect(stopSpy).not.toHaveBeenCalled();
     });
 
+    // Regression (WhackAMole): when endTime is supplied by a connection (here the read-only `maxTime`
+    // animation pointer) rather than a literal, the parse-time seconds→frames dataTransformer cannot
+    // run. The parser must insert a runtime multiply so the connected KHR time (seconds) is still
+    // converted to Babylon frames. Without it the animation plays a tiny fraction of its range.
+    test("animation/start converts a connected endTime (maxTime pointer) from seconds to frames", async () => {
+        const ag = new AnimationGroup("test");
+        ag.to = 600; // 600 frames == 10 seconds at 60 fps; maxTime therefore reads 10 (seconds)
+        const startSpy = vi.spyOn(ag, "start");
+        const gltf = {
+            animations: [
+                {}, // index 0 unused
+                { _babylonAnimationGroup: ag },
+            ],
+        };
+
+        await generateSimpleNodeGraph(
+            gltf,
+            [{ op: "animation/start" }, { op: "pointer/get" }],
+            [
+                {
+                    declaration: 0,
+                    values: {
+                        animation: { value: [1], type: 0 },
+                        // endTime is fed by the pointer/get output rather than a literal.
+                        endTime: { node: 1, socket: "value" },
+                    },
+                },
+                {
+                    declaration: 1,
+                    configuration: {
+                        pointer: { value: ["/animations/1/extensions/KHR_interactivity/maxTime"] },
+                        type: { value: [1] }, // float
+                    },
+                },
+            ],
+            [{ signature: "int" }, { signature: "float" }]
+        );
+
+        expect(startSpy).toHaveBeenCalledTimes(1);
+        // to === 600 frames proves the connected 10s maxTime was scaled by the 60 fps factor.
+        expect(startSpy).toHaveBeenCalledWith(false, 1, 0, 600);
+    });
+
+    // animation/start input validation (KHR spec: err flow when speed/time inputs are invalid)
+
+    test.each([
+        ["speed 0", { speed: { value: [0], type: 1 } }],
+        ["speed -1", { speed: { value: [-1], type: 1 } }],
+        ["speed NaN", { speed: { value: [NaN], type: 1 } }],
+        ["speed +Infinity", { speed: { value: [Infinity], type: 1 } }],
+        ["endTime NaN", { endTime: { value: [NaN], type: 1 } }],
+        ["startTime NaN", { startTime: { value: [NaN], type: 1 } }],
+        ["startTime +Infinity", { startTime: { value: [Infinity], type: 1 } }],
+    ])("animation/start does not start the animation for invalid input: %s", async (_name, extraValues) => {
+        const ag = new AnimationGroup("test");
+        ag.to = 10;
+        const startSpy = vi.spyOn(ag, "start");
+        const gltf = {
+            animations: [{}, { _babylonAnimationGroup: ag }],
+        };
+
+        await generateSimpleNodeGraph(
+            gltf,
+            [{ op: "animation/start" }],
+            [
+                {
+                    declaration: 0,
+                    values: {
+                        animation: { value: [1], type: 0 },
+                        speed: { value: [1], type: 1 },
+                        startTime: { value: [0], type: 1 },
+                        endTime: { value: [2], type: 1 },
+                        ...(extraValues as any),
+                    },
+                },
+            ],
+            [{ signature: "int" }, { signature: "float" }]
+        );
+
+        expect(startSpy).not.toHaveBeenCalled();
+    });
+
+    test("animation/start allows an infinite endTime (plays/loops, does not error)", async () => {
+        const ag = new AnimationGroup("test");
+        ag.to = 10;
+        const startSpy = vi.spyOn(ag, "start");
+        const gltf = {
+            animations: [{}, { _babylonAnimationGroup: ag }],
+        };
+
+        await generateSimpleNodeGraph(
+            gltf,
+            [{ op: "animation/start" }],
+            [
+                {
+                    declaration: 0,
+                    values: {
+                        animation: { value: [1], type: 0 },
+                        speed: { value: [1], type: 1 },
+                        startTime: { value: [0], type: 1 },
+                        // Per the KHR spec only a NaN or infinite START time errors; an infinite END time is valid
+                        // and means "play to the natural end / loop".
+                        endTime: { value: [Infinity], type: 1 },
+                    },
+                },
+            ],
+            [{ signature: "int" }, { signature: "float" }]
+        );
+
+        // The animation must still start (with loop = true because the end time is infinite).
+        expect(startSpy).toHaveBeenCalledTimes(1);
+        expect(startSpy).toHaveBeenCalledWith(true, 1, 0, expect.anything());
+    });
+
     // animation/stop
 
     test("animation/stop after a delay", async () => {
         const ag = new AnimationGroup("test");
         // spy on the start, reset and stop functions
-        const startSpy = jest.spyOn(ag, "start");
-        const stopSpy = jest.spyOn(ag, "stop");
+        const startSpy = vi.spyOn(ag, "start");
+        const stopSpy = vi.spyOn(ag, "stop");
         const gltf = {
             animations: [
                 {
@@ -244,6 +354,9 @@ describe("Interactivity/animation nodes", () => {
 
         expect(startSpy).toHaveBeenCalled();
         expect(stopSpy).toHaveBeenCalledTimes(1);
+        // The animation must be stopped while skipping the animation-end observable, so that stopping does not
+        // activate the originating animation/start operation's `done` flow (KHR_interactivity spec).
+        expect(stopSpy).toHaveBeenCalledWith(true);
     });
 
     // animation/stopAt
@@ -263,8 +376,8 @@ describe("Interactivity/animation nodes", () => {
         ]);
         ag.addTargetedAnimation(animation, objectToAnimation);
         // spy on the start, reset and stop functions
-        const startSpy = jest.spyOn(ag, "start");
-        const stopSpy = jest.spyOn(ag, "stop");
+        const startSpy = vi.spyOn(ag, "start");
+        const stopSpy = vi.spyOn(ag, "stop");
         const gltf = {
             animations: [
                 {

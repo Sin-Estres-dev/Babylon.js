@@ -1,7 +1,7 @@
-import type { GraphCanvasComponent } from "./graphCanvas";
-import type { GraphNode } from "./graphNode";
-import type { NodeLink } from "./nodeLink";
-import type { FramePortData } from "./types/framePortData";
+import { type GraphCanvasComponent } from "./graphCanvas";
+import { type GraphNode } from "./graphNode";
+import { type NodeLink } from "./nodeLink";
+import { type FramePortData } from "./types/framePortData";
 import * as localStyles from "./graphNode.module.scss";
 
 export const IsFramePortData = (variableToCheck: any): variableToCheck is FramePortData => {
@@ -62,7 +62,7 @@ export const RefreshNode = (node: GraphNode, visitedNodes?: Set<GraphNode>, visi
     }
 };
 
-let idGenerator = 0;
+let IdGenerator = 0;
 export const BuildFloatUI = (
     container: HTMLDivElement,
     document: Document,
@@ -81,7 +81,7 @@ export const BuildFloatUI = (
         container.classList.add(localStyles.floatContainer);
         const numberInput = document.createElement("input");
         numberInput.type = "number";
-        numberInput.id = `number-${idGenerator++}`;
+        numberInput.id = `number-${IdGenerator++}`;
         if (additionalClassName) {
             numberInput.classList.add(additionalClassName);
         }
@@ -132,7 +132,15 @@ export const BuildFloatUI = (
 
             if (numberInput.hasPointerCapture(evt.pointerId)) {
                 const delta = isInteger ? Math.sign(evt.movementX) : evt.movementX * 0.01;
-                numberInput.value = (parseFloat(numberInput.value) + delta).toFixed(isInteger ? 0 : 2);
+                let currentValue = parseFloat(numberInput.value) + delta;
+                if (min !== undefined) {
+                    currentValue = Math.max(currentValue, min);
+                }
+                if (max !== undefined) {
+                    currentValue = Math.min(currentValue, max);
+                }
+
+                numberInput.value = currentValue.toFixed(isInteger ? 0 : 2);
 
                 source[propertyName] = isInteger ? parseInt(numberInput.value) : parseFloat(numberInput.value);
                 onChange();
@@ -147,7 +155,7 @@ export const BuildFloatUI = (
         container.appendChild(value);
         const slider = document.createElement("input");
         slider.type = "range";
-        slider.id = `slider-${idGenerator++}`;
+        slider.id = `slider-${IdGenerator++}`;
         slider.step = isInteger ? "1" : (Math.abs(max - min) / 100.0).toString();
         slider.min = min.toString();
         slider.max = max.toString();
@@ -185,7 +193,7 @@ export function GetListOfAcceptedTypes<T extends Record<string, string | number>
     }
 
     if (port.acceptedConnectionPointTypes.length !== 0) {
-        acceptedTypes = port.acceptedConnectionPointTypes.filter((t) => t && t !== port.type).map((t) => types[t as number] as string);
+        acceptedTypes = port.acceptedConnectionPointTypes.filter((t) => t && t !== port.type).map((t) => types[t] as string);
     }
 
     if (skips.indexOf(autoDetectValue) === -1) {

@@ -1,21 +1,23 @@
 import * as React from "react";
 import { LineContainerComponent } from "../../sharedComponents/lineContainerComponent";
 import { CheckBoxLineComponent } from "../../sharedComponents/checkBoxLineComponent";
-import type { IPropertyComponentProps } from "shared-ui-components/nodeGraphSystem/interfaces/propertyComponentProps";
+import { type IPropertyComponentProps } from "shared-ui-components/nodeGraphSystem/interfaces/propertyComponentProps";
 import { TextInputLineComponent } from "shared-ui-components/lines/textInputLineComponent";
 import { Vector2LineComponent } from "shared-ui-components/lines/vector2LineComponent";
+import { Vector3LineComponent } from "shared-ui-components/lines/vector3LineComponent";
 import { OptionsLine } from "shared-ui-components/lines/optionsLineComponent";
 import { TextLineComponent } from "shared-ui-components/lines/textLineComponent";
 import { FloatLineComponent } from "shared-ui-components/lines/floatLineComponent";
 import { SliderLineComponent } from "shared-ui-components/lines/sliderLineComponent";
 import { Color4LineComponent } from "shared-ui-components/lines/color4LineComponent";
-import type { NodeRenderGraphBlock } from "core/FrameGraph/Node/nodeRenderGraphBlock";
-import type { IEditablePropertyListOption } from "core/Decorators/nodeDecorator";
-import type { IPropertyDescriptionForEdition } from "core/Decorators/nodeDecorator";
-import { PropertyTypeForEdition } from "core/Decorators/nodeDecorator";
+import { MatrixLineComponent } from "shared-ui-components/lines/matrixLineComponent";
+import { type NodeRenderGraphBlock } from "core/FrameGraph/Node/nodeRenderGraphBlock";
+import { type IEditablePropertyListOption, type IPropertyDescriptionForEdition, PropertyTypeForEdition, GetEditableProperties } from "core/Decorators/nodeDecorator";
 import { Constants } from "core/Engines/constants";
 import { ForceRebuild } from "shared-ui-components/nodeGraphSystem/automaticProperties";
+import { Color3LineComponent } from "shared-ui-components/lines/color3LineComponent";
 
+// eslint-disable-next-line @typescript-eslint/naming-convention
 export const samplingModeList = [
     { label: "Nearest/Nearest", value: Constants.TEXTURE_NEAREST_SAMPLINGMODE }, // 1
     { label: "Linear/Nearest", value: Constants.TEXTURE_LINEAR_NEAREST }, // 12
@@ -33,6 +35,7 @@ export const samplingModeList = [
     { label: "Linear/Linear & linear mip", value: Constants.TEXTURE_TRILINEAR_SAMPLINGMODE }, // 3
 ];
 
+// eslint-disable-next-line @typescript-eslint/naming-convention
 export const textureFormatList = [
     { label: "rgba", value: Constants.TEXTUREFORMAT_RGBA },
     { label: "r", value: Constants.TEXTUREFORMAT_RED },
@@ -43,6 +46,7 @@ export const textureFormatList = [
     { label: "rg Integer", value: Constants.TEXTUREFORMAT_RG_INTEGER },
 ];
 
+// eslint-disable-next-line @typescript-eslint/naming-convention
 export const textureTypeList = [
     { label: "Unsigned Byte", value: Constants.TEXTURETYPE_UNSIGNED_BYTE },
     { label: "Signed Byte", value: Constants.TEXTURETYPE_BYTE },
@@ -54,6 +58,7 @@ export const textureTypeList = [
     { label: "Half Float", value: Constants.TEXTURETYPE_HALF_FLOAT },
 ];
 
+// eslint-disable-next-line @typescript-eslint/naming-convention
 export const textureDepthStencilFormatList = [
     { label: "Depth 24/Stencil 8", value: Constants.TEXTUREFORMAT_DEPTH24_STENCIL8 },
     { label: "Depth 24 Unorm/Stencil 8", value: Constants.TEXTUREFORMAT_DEPTH24UNORM_STENCIL8 },
@@ -61,6 +66,14 @@ export const textureDepthStencilFormatList = [
     { label: "Depth 16", value: Constants.TEXTUREFORMAT_DEPTH16 },
     { label: "Depth 24", value: Constants.TEXTUREFORMAT_DEPTH24 },
     { label: "Depth 32 float", value: Constants.TEXTUREFORMAT_DEPTH32_FLOAT },
+];
+
+export const TextureTargetTypeList = [
+    { label: "2D", value: Constants.TEXTURE_2D },
+    { label: "2D Array", value: Constants.TEXTURE_2D_ARRAY },
+    { label: "3D", value: Constants.TEXTURE_3D },
+    { label: "Cube", value: Constants.TEXTURE_CUBE_MAP },
+    { label: "Cube Array", value: Constants.TEXTURE_CUBE_MAP_ARRAY },
 ];
 
 export class GenericPropertyComponent extends React.Component<IPropertyComponentProps> {
@@ -131,29 +144,17 @@ export class GenericPropertyTabComponent extends React.Component<IPropertyCompon
 
     override render() {
         const block = this.props.nodeData.data as NodeRenderGraphBlock,
-            propStore: IPropertyDescriptionForEdition[] = (block as any)._propStore;
+            propStore: IPropertyDescriptionForEdition[] = GetEditableProperties(block);
 
-        if (!propStore) {
+        if (!propStore.length) {
             return <></>;
         }
 
         const componentList: { [groupName: string]: JSX.Element[] } = {},
             groups: string[] = [];
 
-        const classes: string[] = [];
-
-        let proto = Object.getPrototypeOf(block);
-        while (proto && proto.getClassName) {
-            classes.push(proto.getClassName());
-            proto = Object.getPrototypeOf(proto);
-        }
-
-        for (const { propertyName, displayName, type, groupName, options, className } of propStore) {
+        for (const { propertyName, displayName, type, groupName, options } of propStore) {
             let components = componentList[groupName];
-
-            if (options.embedded || classes.indexOf(className) === -1) {
-                continue;
-            }
 
             if (!components) {
                 components = [];
@@ -228,6 +229,7 @@ export class GenericPropertyTabComponent extends React.Component<IPropertyCompon
                                 label={displayName}
                                 target={block}
                                 propertyName={propertyName}
+                                decimalCount={0}
                                 step={1}
                                 minimum={Math.min(options.min as number, options.max as number)}
                                 maximum={options.max as number}
@@ -250,6 +252,19 @@ export class GenericPropertyTabComponent extends React.Component<IPropertyCompon
                     );
                     break;
                 }
+                case PropertyTypeForEdition.Vector3: {
+                    components.push(
+                        <Vector3LineComponent
+                            key={`vector3-${propertyName}`}
+                            lockObject={this.props.stateManager.lockObject}
+                            label={displayName}
+                            propertyName={propertyName}
+                            target={block}
+                            onChange={() => ForceRebuild(block, this.props.stateManager, propertyName, options.notifiers)}
+                        />
+                    );
+                    break;
+                }
                 case PropertyTypeForEdition.List: {
                     components.push(
                         <OptionsLine
@@ -259,6 +274,19 @@ export class GenericPropertyTabComponent extends React.Component<IPropertyCompon
                             target={block}
                             propertyName={propertyName}
                             onSelect={() => ForceRebuild(block, this.props.stateManager, propertyName, options.notifiers)}
+                        />
+                    );
+                    break;
+                }
+                case PropertyTypeForEdition.Color3: {
+                    components.push(
+                        <Color3LineComponent
+                            key={`color3-${propertyName}`}
+                            lockObject={this.props.stateManager.lockObject}
+                            label={displayName}
+                            propertyName={propertyName}
+                            target={block}
+                            onChange={() => ForceRebuild(block, this.props.stateManager, propertyName, options.notifiers)}
                         />
                     );
                     break;
@@ -312,6 +340,89 @@ export class GenericPropertyTabComponent extends React.Component<IPropertyCompon
                             target={block}
                             propertyName={propertyName}
                             onSelect={() => ForceRebuild(block, this.props.stateManager, propertyName, options.notifiers)}
+                        />
+                    );
+                    break;
+                }
+                case PropertyTypeForEdition.String: {
+                    components.push(
+                        <TextInputLineComponent
+                            key={`string-${propertyName}`}
+                            label={displayName}
+                            propertyName={propertyName}
+                            target={block}
+                            throttlePropertyChangedNotification={true}
+                            throttlePropertyChangedNotificationDelay={1000}
+                            lockObject={this.props.stateManager.lockObject}
+                            onChange={() => ForceRebuild(block, this.props.stateManager, propertyName, options.notifiers)}
+                        />
+                    );
+                    break;
+                }
+                case PropertyTypeForEdition.Matrix: {
+                    components.push(
+                        <MatrixLineComponent
+                            key={`matrix-${propertyName}`}
+                            label={displayName}
+                            propertyName={propertyName}
+                            target={block}
+                            lockObject={this.props.stateManager.lockObject}
+                            onChange={() => ForceRebuild(block, this.props.stateManager, propertyName, options.notifiers)}
+                        />
+                    );
+                    break;
+                }
+                case PropertyTypeForEdition.Viewport: {
+                    components.push(
+                        <SliderLineComponent
+                            key={`viewportx-${propertyName}`}
+                            lockObject={this.props.stateManager.lockObject}
+                            label={displayName + " X"}
+                            target={(block as any)[propertyName]}
+                            propertyName={"x"}
+                            step={0.001}
+                            minimum={0}
+                            maximum={1}
+                            onChange={() => ForceRebuild(block, this.props.stateManager, propertyName, options.notifiers)}
+                        />
+                    );
+                    components.push(
+                        <SliderLineComponent
+                            key={`viewporty-${propertyName}`}
+                            lockObject={this.props.stateManager.lockObject}
+                            label={displayName + " Y"}
+                            target={(block as any)[propertyName]}
+                            propertyName={"y"}
+                            step={0.001}
+                            minimum={0}
+                            maximum={1}
+                            onChange={() => ForceRebuild(block, this.props.stateManager, propertyName, options.notifiers)}
+                        />
+                    );
+                    components.push(
+                        <SliderLineComponent
+                            key={`viewportw-${propertyName}`}
+                            lockObject={this.props.stateManager.lockObject}
+                            label={displayName + " Width"}
+                            target={(block as any)[propertyName]}
+                            propertyName={"width"}
+                            step={0.001}
+                            minimum={0}
+                            maximum={1}
+                            onChange={() => ForceRebuild(block, this.props.stateManager, propertyName, options.notifiers)}
+                        />
+                    );
+                    components.push(
+                        <SliderLineComponent
+                            key={`viewporth-${propertyName}`}
+                            lockObject={this.props.stateManager.lockObject}
+                            label={displayName + " Height"}
+                            target={(block as any)[propertyName]}
+                            propertyName={"height"}
+                            step={0.001}
+                            minimum={0}
+                            maximum={1}
+                            onChange={() => ForceRebuild(block, this.props.stateManager, propertyName, options.notifiers)}
                         />
                     );
                     break;

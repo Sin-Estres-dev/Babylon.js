@@ -9,8 +9,45 @@
 
 #include<clipPlaneVertexDeclaration>
 
-attribute position: vec3f;
-attribute normal: vec3f;
+// IBL includes for irradiance calculation in vertex shader
+#ifdef IRRADIANCE
+    #ifdef REFLECTION
+        uniform reflectionMatrix: mat4x4f;
+        uniform vReflectionInfos: vec2f;
+        uniform vReflectionColor: vec3f;
+        
+        #ifdef USESPHERICALFROMREFLECTIONMAP
+			varying vEnvironmentIrradiance: vec3f;
+			#ifdef SPHERICAL_HARMONICS
+				uniform vSphericalL00: vec3f;
+				uniform vSphericalL1_1: vec3f;
+				uniform vSphericalL10: vec3f;
+				uniform vSphericalL11: vec3f;
+				uniform vSphericalL2_2: vec3f;
+				uniform vSphericalL2_1: vec3f;
+				uniform vSphericalL20: vec3f;
+				uniform vSphericalL21: vec3f;
+				uniform vSphericalL22: vec3f;
+			#else
+				uniform vSphericalX: vec3f;
+				uniform vSphericalY: vec3f;
+				uniform vSphericalZ: vec3f;
+				uniform vSphericalXX_ZZ: vec3f;
+				uniform vSphericalYY_ZZ: vec3f;
+				uniform vSphericalZZ: vec3f;
+				uniform vSphericalXY: vec3f;
+				uniform vSphericalYZ: vec3f;
+				uniform vSphericalZX: vec3f;
+			#endif
+            #include<harmonicsFunctions>
+        #endif
+    #endif
+#endif
+
+attribute position : vec3<f32>;
+#ifdef HAS_NORMAL_ATTRIBUTE
+	attribute normal: vec3f;
+#endif
 
 #ifdef NEED_UV
 	varying vUV: vec2f;
@@ -27,6 +64,22 @@ attribute normal: vec3f;
 	uniform albedoMatrix: mat4x4f;
 	varying vReflectivityUV: vec2f;
 	varying vAlbedoUV: vec2f;
+	#endif
+	#ifdef METALLIC_TEXTURE
+	varying vMetallicUV: vec2f;
+	uniform metallicMatrix: mat4x4f;
+	#endif
+	#ifdef ROUGHNESS_TEXTURE
+	varying vRoughnessUV: vec2f;
+	uniform roughnessMatrix: mat4x4f;
+	#endif
+	#ifdef SUBSURFACE_WEIGHT
+	varying vSubsurfaceWeightUV: vec2f;
+	uniform subsurfaceWeightMatrix: mat4x4f;
+	#endif
+	#ifdef TRANSMISSION_WEIGHT
+	varying vTransmissionWeightUV: vec2f;
+	uniform transmissionWeightMatrix: mat4x4f;
 	#endif
 
 	#ifdef UV1
@@ -53,7 +106,7 @@ varying vNormalV: vec3f;
 
 varying vViewPos: vec4f;
 
-#if defined(POSITION) || defined(BUMP)
+#if defined(POSITION) || defined(BUMP) || defined(IRRADIANCE)
 varying vPositionW: vec3f;
 #endif
 
@@ -69,13 +122,17 @@ varying vPreviousPosition: vec4f;
 
 @vertex
 fn main(input : VertexInputs) -> FragmentInputs {
-    var positionUpdated: vec3f = input.position;
-    var normalUpdated: vec3f = input.normal;
+    var positionUpdated: vec3f = vertexInputs.position;
+#ifdef HAS_NORMAL_ATTRIBUTE
+    var normalUpdated: vec3f = vertexInputs.normal;
+#else
+    var normalUpdated: vec3f = vec3f(0.0, 0.0, 0.0);
+#endif
 #ifdef UV1
-    var uvUpdated: vec2f = input.uv;
+    var uvUpdated: vec2f = vertexInputs.uv;
 #endif
 #ifdef UV2
-		var uv2Updated: vec2f = input.uv2;
+		var uv2Updated: vec2f = vertexInputs.uv2;
 #endif
 
 #include<morphTargetsVertexGlobal>
@@ -117,28 +174,28 @@ fn main(input : VertexInputs) -> FragmentInputs {
 
 		#if NUM_BONE_INFLUENCERS > 0
 			var previousInfluence: mat4x4f;
-			previousInfluence = mPreviousBones[ i32(matricesIndices[0])] * matricesWeights[0];
+			previousInfluence = uniforms.mPreviousBones[ i32(vertexInputs.matricesIndices[0])] * vertexInputs.matricesWeights[0];
 			#if NUM_BONE_INFLUENCERS > 1
-				previousInfluence += mPreviousBones[ i32(matricesIndices[1])] * matricesWeights[1];
+				previousInfluence += uniforms.mPreviousBones[ i32(vertexInputs.matricesIndices[1])] * vertexInputs.matricesWeights[1];
 			#endif
 			#if NUM_BONE_INFLUENCERS > 2
-				previousInfluence += mPreviousBones[ i32(matricesIndices[2])] * matricesWeights[2];
+				previousInfluence += uniforms.mPreviousBones[ i32(vertexInputs.matricesIndices[2])] * vertexInputs.matricesWeights[2];
 			#endif
 			#if NUM_BONE_INFLUENCERS > 3
-				previousInfluence += mPreviousBones[ i32(matricesIndices[3])] * matricesWeights[3];
+				previousInfluence += uniforms.mPreviousBones[ i32(vertexInputs.matricesIndices[3])] * vertexInputs.matricesWeights[3];
 			#endif
 
 			#if NUM_BONE_INFLUENCERS > 4
-				previousInfluence += mPreviousBones[ i32(matricesIndicesExtra[0])] * matricesWeightsExtra[0];
+				previousInfluence += uniforms.mPreviousBones[ i32(vertexInputs.matricesIndicesExtra[0])] * vertexInputs.matricesWeightsExtra[0];
 			#endif
 			#if NUM_BONE_INFLUENCERS > 5
-				previousInfluence += mPreviousBones[ i32(matricesIndicesExtra[1])] * matricesWeightsExtra[1];
+				previousInfluence += uniforms.mPreviousBones[ i32(vertexInputs.matricesIndicesExtra[1])] * vertexInputs.matricesWeightsExtra[1];
 			#endif
 			#if NUM_BONE_INFLUENCERS > 6
-				previousInfluence += mPreviousBones[ i32(matricesIndicesExtra[2])] * matricesWeightsExtra[2];
+				previousInfluence += uniforms.mPreviousBones[ i32(vertexInputs.matricesIndicesExtra[2])] * vertexInputs.matricesWeightsExtra[2];
 			#endif
 			#if NUM_BONE_INFLUENCERS > 7
-				previousInfluence += mPreviousBones[ i32(matricesIndicesExtra[3])] * matricesWeightsExtra[3];
+				previousInfluence += uniforms.mPreviousBones[ i32(vertexInputs.matricesIndicesExtra[3])] * vertexInputs.matricesWeightsExtra[3];
 			#endif
 
 			vertexOutputs.vPreviousPosition = uniforms.previousViewProjection * finalPreviousWorld * previousInfluence *  vec4f(positionUpdated, 1.0);
@@ -147,7 +204,7 @@ fn main(input : VertexInputs) -> FragmentInputs {
 		#endif
 	#endif
 
-	#if defined(POSITION) || defined(BUMP)
+	#if defined(POSITION) || defined(BUMP) || defined(IRRADIANCE)
 	vertexOutputs.vPositionW = worldPos.xyz / worldPos.w;
 	#endif
 
@@ -168,9 +225,22 @@ fn main(input : VertexInputs) -> FragmentInputs {
 			#endif
 			#ifdef REFLECTIVITY_UV1
 			vertexOutputs.vReflectivityUV = (uniforms.reflectivityMatrix *  vec4f(uvUpdated, 1.0, 0.0)).xy;
+			#else
+				#ifdef METALLIC_UV1
+				vertexOutputs.vMetallicUV = (uniforms.metallicMatrix *  vec4f(uvUpdated, 1.0, 0.0)).xy;
+				#endif
+				#ifdef ROUGHNESS_UV1
+				vertexOutputs.vRoughnessUV = (uniforms.roughnessMatrix *  vec4f(uvUpdated, 1.0, 0.0)).xy;
+				#endif
 			#endif
 			#ifdef ALBEDO_UV1
 			vertexOutputs.vAlbedoUV = (uniforms.albedoMatrix *  vec4f(uvUpdated, 1.0, 0.0)).xy;
+			#endif
+			#ifdef SUBSURFACE_WEIGHT_UV1
+			vertexOutputs.vSubsurfaceWeightUV = (uniforms.subsurfaceWeightMatrix *  vec4f(uvUpdated, 1.0, 0.0)).xy;
+			#endif
+			#ifdef TRANSMISSION_WEIGHT_UV1
+			vertexOutputs.vTransmissionWeightUV = (uniforms.transmissionWeightMatrix *  vec4f(uvUpdated, 1.0, 0.0)).xy;
 			#endif
 		#endif
 		#ifdef UV2
@@ -185,12 +255,39 @@ fn main(input : VertexInputs) -> FragmentInputs {
 			#endif
 			#ifdef REFLECTIVITY_UV2
 			vertexOutputs.vReflectivityUV = (uniforms.reflectivityMatrix *  vec4f(uv2Updated, 1.0, 0.0)).xy;
+			#else
+				#ifdef METALLIC_UV2
+				vertexOutputs.vMetallicUV = (uniforms.metallicMatrix *  vec4f(uv2Updated, 1.0, 0.0)).xy;
+				#endif
+				#ifdef ROUGHNESS_UV2
+				vertexOutputs.vRoughnessUV = (uniforms.roughnessMatrix *  vec4f(uv2Updated, 1.0, 0.0)).xy;
+				#endif
 			#endif
 			#ifdef ALBEDO_UV2
 			vertexOutputs.vAlbedoUV = (uniforms.albedoMatrix *  vec4f(uv2Updated, 1.0, 0.0)).xy;
 			#endif
+			#ifdef SUBSURFACE_WEIGHT_UV2
+			vertexOutputs.vSubsurfaceWeightUV = (uniforms.subsurfaceWeightMatrix *  vec4f(uv2Updated, 1.0, 0.0)).xy;
+			#endif
+			#ifdef TRANSMISSION_WEIGHT_UV2
+			vertexOutputs.vTransmissionWeightUV = (uniforms.transmissionWeightMatrix *  vec4f(uv2Updated, 1.0, 0.0)).xy;
+			#endif
 		#endif
 	#endif
 
-	#include<bumpVertex>
+    #include<bumpVertex>
+
+    // Calculate environment irradiance in vertex shader for spherical harmonics
+    #ifdef IRRADIANCE
+        #ifdef REFLECTION
+            #ifdef USESPHERICALFROMREFLECTIONMAP
+                // Transform normal to reflection space and compute SH irradiance
+                var reflectionVector: vec3f = (uniforms.reflectionMatrix * vec4f(normalUpdated, 0.0)).xyz;
+				#ifdef REFLECTIONMAP_OPPOSITEZ
+					reflectionVector.z *= -1.0f;
+				#endif
+                vertexOutputs.vEnvironmentIrradiance = computeEnvironmentIrradiance(reflectionVector) * uniforms.vReflectionInfos.x;
+            #endif
+        #endif
+    #endif
 }

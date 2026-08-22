@@ -1,11 +1,11 @@
 /* eslint-disable babylonjs/available */
-import type { DataBuffer } from "../../Buffers/dataBuffer";
+import { type DataBuffer } from "../../Buffers/dataBuffer";
 import { WebGPUDataBuffer } from "../../Meshes/WebGPU/webgpuDataBuffer";
 import { FromHalfFloat } from "../../Misc/textureTools";
-import type { Nullable } from "../../types";
+import { type Nullable } from "../../types";
 import { allocateAndCopyTypedBuffer } from "../abstractEngine.functions";
 import { Constants } from "../constants";
-import type { WebGPUEngine } from "../webgpuEngine";
+import { type WebGPUEngine } from "../webgpuEngine";
 // eslint-disable-next-line @typescript-eslint/naming-convention
 import * as WebGPUConstants from "./webgpuConstants";
 
@@ -57,7 +57,9 @@ export class WebGPUBufferManager {
         const labelId = "DataBufferUniqueId=" + dataBuffer.uniqueId;
         dataBuffer.buffer = this.createRawBuffer(viewOrSize, flags, undefined, label ? labelId + "-" + label : labelId);
         dataBuffer.references = 1;
-        dataBuffer.capacity = isView ? (viewOrSize as ArrayBufferView).byteLength : (viewOrSize as number);
+        // Next line should work, because the "size" property of GPUBuffer is required by the spec, but it seems that it fails in the CI / in playwright tests. So, we will recalculate the aligned size ourselves.
+        //dataBuffer.capacity = dataBuffer.buffer.size;
+        dataBuffer.capacity = (viewOrSize as ArrayBufferView).byteLength !== undefined ? ((viewOrSize as ArrayBufferView).byteLength + 3) & ~3 : ((viewOrSize as number) + 3) & ~3; // 4 bytes alignments (because of the upload which requires this)
         dataBuffer.engineId = this._engine.uniqueId;
 
         if (isView) {
@@ -112,6 +114,8 @@ export class WebGPUBufferManager {
     private _getHalfFloatAsFloatRGBAArrayBuffer(dataLength: number, arrayBuffer: ArrayBuffer, destArray?: Float32Array): Float32Array {
         if (!destArray) {
             destArray = new Float32Array(dataLength);
+        } else {
+            dataLength = Math.min(dataLength, destArray.length);
         }
         const srcData = new Uint16Array(arrayBuffer);
         while (dataLength--) {
@@ -121,6 +125,7 @@ export class WebGPUBufferManager {
         return destArray;
     }
 
+    // eslint-disable-next-line @typescript-eslint/naming-convention, @typescript-eslint/promise-function-async
     public readDataFromBuffer(
         gpuBuffer: GPUBuffer,
         size: number,
@@ -137,6 +142,7 @@ export class WebGPUBufferManager {
         const floatFormat = type === Constants.TEXTURETYPE_FLOAT ? 2 : type === Constants.TEXTURETYPE_HALF_FLOAT ? 1 : 0;
         const engineId = this._engine.uniqueId;
         return new Promise((resolve, reject) => {
+            // eslint-disable-next-line github/no-then
             gpuBuffer.mapAsync(WebGPUConstants.MapMode.Read, offset, size).then(
                 () => {
                     const copyArrayBuffer = gpuBuffer.getMappedRange(offset, size);
@@ -167,7 +173,7 @@ export class WebGPUBufferManager {
                             switch (floatFormat) {
                                 case 0: // byte format
                                     data = new Uint8Array(data.buffer);
-                                    (data as Uint8Array).set(new Uint8Array(copyArrayBuffer));
+                                    (data as Uint8Array).set(new Uint8Array(copyArrayBuffer, 0, Math.min(data.byteLength, size)));
                                     break;
                                 case 1: // half float
                                     // TODO WEBGPU use computer shaders (or render pass) to make the conversion?
@@ -175,7 +181,7 @@ export class WebGPUBufferManager {
                                     break;
                                 case 2: // float
                                     data = new Float32Array(data.buffer);
-                                    (data as Float32Array).set(new Float32Array(copyArrayBuffer));
+                                    (data as Float32Array).set(new Float32Array(copyArrayBuffer, 0, data.byteLength / 4));
                                     break;
                             }
                         }
@@ -187,9 +193,9 @@ export class WebGPUBufferManager {
                             bytesPerRow *= 2;
                             bytesPerRowAligned *= 2;
                         }
-                        const data2 = new Uint8Array(data!.buffer);
+                        const data2 = new Uint8Array(data.buffer);
                         let offset = bytesPerRow,
-                            offset2 = 0;
+                            offset2: number;
                         for (let y = 1; y < height; ++y) {
                             offset2 = y * bytesPerRowAligned;
                             for (let x = 0; x < bytesPerRow; ++x) {
@@ -206,13 +212,14 @@ export class WebGPUBufferManager {
                     if (destroyBuffer) {
                         this.releaseBuffer(gpuBuffer);
                     }
-                    resolve(data!);
+                    resolve(data);
                 },
                 (reason) => {
                     if (this._engine.isDisposed || this._engine.uniqueId !== engineId) {
                         // The engine was disposed while waiting for the promise, or a context loss/restoration has occurred: don't reject
                         resolve(new Uint8Array());
                     } else {
+                        // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
                         reject(reason);
                     }
                 }

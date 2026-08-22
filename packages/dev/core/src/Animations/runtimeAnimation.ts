@@ -1,19 +1,19 @@
-import type { Nullable } from "../types";
-import { Matrix } from "../Maths/math.vector";
-import type { _IAnimationState } from "./animation";
+import { type Nullable } from "../types";
+import { Matrix } from "../Maths/math.vector.pure";
 import {
+    type _IAnimationState,
     Animation,
-    _staticOffsetValueColor3,
-    _staticOffsetValueColor4,
-    _staticOffsetValueQuaternion,
-    _staticOffsetValueSize,
-    _staticOffsetValueVector2,
-    _staticOffsetValueVector3,
-} from "./animation";
-import type { AnimationEvent } from "./animationEvent";
-import type { Animatable } from "./animatable";
-import type { Scene } from "../scene";
-import type { IAnimationKey } from "./animationKey";
+    _StaticOffsetValueColor3,
+    _StaticOffsetValueColor4,
+    _StaticOffsetValueQuaternion,
+    _StaticOffsetValueSize,
+    _StaticOffsetValueVector2,
+    _StaticOffsetValueVector3,
+} from "./animation.pure";
+import { type AnimationEvent } from "./animationEvent";
+import { type Animatable } from "./animatable";
+import { type Scene } from "../scene";
+import { type IAnimationKey } from "./animationKey";
 
 /**
  * Defines a runtime animation
@@ -123,8 +123,6 @@ export class RuntimeAnimation {
     private _keys: IAnimationKey[];
     private _minFrame: number;
     private _maxFrame: number;
-    private _minValue: any;
-    private _maxValue: any;
     private _targetIsArray = false;
 
     /** @internal */
@@ -206,12 +204,10 @@ export class RuntimeAnimation {
         this._keys = this._animation.getKeys();
         this._minFrame = this._keys[0].frame;
         this._maxFrame = this._keys[this._keys.length - 1].frame;
-        this._minValue = this._keys[0].value;
-        this._maxValue = this._keys[this._keys.length - 1].value;
 
         // Add a start key at frame 0 if missing
         if (this._minFrame !== 0) {
-            const newKey = { frame: 0, value: this._minValue };
+            const newKey = { frame: 0, value: this._keys[0].value };
             this._keys.splice(0, 0, newKey);
         }
 
@@ -345,6 +341,34 @@ export class RuntimeAnimation {
         let originalValue: any;
         const target = this._activeTargets[targetIndex];
 
+        if (Animation.InheritOriginalValueFromActiveAnimations) {
+            // When another active animation is already driving the same target+property,
+            // inherit its _originalValue instead of snapshotting the live (mid-animation) value.
+            // This prevents the "stuck value" bug when overlapping animations interrupt each other.
+            const activeAnimatables = this._scene._activeAnimatables;
+            for (let animIndex = 0; animIndex < activeAnimatables.length; animIndex++) {
+                const runtimeAnimations = activeAnimatables[animIndex]._runtimeAnimations;
+                for (let rtIndex = 0; rtIndex < runtimeAnimations.length; rtIndex++) {
+                    const rtAnim = runtimeAnimations[rtIndex];
+                    if (rtAnim === this) {
+                        continue;
+                    }
+                    if (rtAnim._targetPath === this._targetPath) {
+                        for (let i = 0; i < rtAnim._activeTargets.length; i++) {
+                            if (rtAnim._activeTargets[i] === target && rtAnim._originalValue[i] !== undefined) {
+                                if (rtAnim._originalValue[i] && rtAnim._originalValue[i].clone) {
+                                    this._originalValue[targetIndex] = rtAnim._originalValue[i].clone();
+                                } else {
+                                    this._originalValue[targetIndex] = rtAnim._originalValue[i];
+                                }
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         if (target.getLocalMatrix && this._targetPath === "_matrix") {
             // For bones
             originalValue = target.getLocalMatrix();
@@ -463,7 +487,22 @@ export class RuntimeAnimation {
      */
     private _getCorrectLoopMode(): number | undefined {
         if (this._target && this._target.animationPropertiesOverride) {
-            return this._target.animationPropertiesOverride.loopMode;
+            // A morph target with no per-target override inherits the scene-level animationPropertiesOverride.
+            // That loop mode is meant for transform/bone animations: honoring it here would force the morph
+            // influence into (for example) RELATIVE mode and make it accumulate offset * repeatCount every loop.
+            // When the override is the inherited scene one, use the animation's own loop mode instead.
+            // An override set explicitly on the morph target is still respected.
+            const isMorphTarget = this._target.getClassName?.() === "MorphTarget";
+
+            // MorphTarget.animationPropertiesOverride getter inherits from the scene when no per-target override is set.
+
+            // Only bypass the override when it is truly inherited (ie. the target has no local override).
+
+            if (isMorphTarget && (this._target as any)._animationPropertiesOverride == null) {
+                return this._animation.loopMode;
+            }
+
+            return this._target.animationPropertiesOverride.loopMode as number;
         }
 
         return this._animation.loopMode;
@@ -530,7 +569,7 @@ export class RuntimeAnimation {
         let returnValue = true;
         let currentFrame: number;
         const events = this._events;
-        const frameRange = to - from;
+        let frameRange: number;
 
         if (!this._coreRuntimeAnimation) {
             // Check limits
@@ -541,6 +580,7 @@ export class RuntimeAnimation {
                 to = this._maxFrame;
             }
 
+            frameRange = to - from;
             let offsetValue: any;
 
             // Compute the frame according to the elapsed time and the fps of the animation ("from" and "to" are not factored in!)
@@ -574,10 +614,10 @@ export class RuntimeAnimation {
             if (!loop && to >= from && ((absoluteFrame >= frameRange && speedRatio > 0) || (absoluteFrame <= 0 && speedRatio < 0))) {
                 // If we are out of range and not looping get back to caller
                 returnValue = false;
-                highLimitValue = animation._getKeyValue(this._maxValue);
+                highLimitValue = animation.evaluate(to);
             } else if (!loop && from >= to && ((absoluteFrame <= frameRange && speedRatio < 0) || (absoluteFrame >= 0 && speedRatio > 0))) {
                 returnValue = false;
-                highLimitValue = animation._getKeyValue(this._minValue);
+                highLimitValue = animation.evaluate(from);
             } else if (this._animationState.loopMode !== Animation.ANIMATIONLOOPMODE_CYCLE) {
                 const keyOffset = to.toString() + from.toString();
                 if (!this._offsetsCache[keyOffset]) {
@@ -631,26 +671,26 @@ export class RuntimeAnimation {
                         break;
                     // Quaternion
                     case Animation.ANIMATIONTYPE_QUATERNION:
-                        offsetValue = _staticOffsetValueQuaternion;
+                        offsetValue = _StaticOffsetValueQuaternion;
                         break;
                     // Vector3
                     case Animation.ANIMATIONTYPE_VECTOR3:
-                        offsetValue = _staticOffsetValueVector3;
+                        offsetValue = _StaticOffsetValueVector3;
                         break;
                     // Vector2
                     case Animation.ANIMATIONTYPE_VECTOR2:
-                        offsetValue = _staticOffsetValueVector2;
+                        offsetValue = _StaticOffsetValueVector2;
                         break;
                     // Size
                     case Animation.ANIMATIONTYPE_SIZE:
-                        offsetValue = _staticOffsetValueSize;
+                        offsetValue = _StaticOffsetValueSize;
                         break;
                     // Color3
                     case Animation.ANIMATIONTYPE_COLOR3:
-                        offsetValue = _staticOffsetValueColor3;
+                        offsetValue = _StaticOffsetValueColor3;
                         break;
                     case Animation.ANIMATIONTYPE_COLOR4:
-                        offsetValue = _staticOffsetValueColor4;
+                        offsetValue = _StaticOffsetValueColor4;
                         break;
                 }
             }
@@ -689,6 +729,7 @@ export class RuntimeAnimation {
             this._animationState.highLimitValue = highLimitValue;
             this._animationState.offsetValue = offsetValue;
         } else {
+            frameRange = to - from;
             currentFrame = this._coreRuntimeAnimation.currentFrame;
             this._currentFrame = currentFrame;
             this._animationState.repeatCount = this._coreRuntimeAnimation._animationState.repeatCount;

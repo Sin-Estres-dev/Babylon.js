@@ -1,8 +1,8 @@
-import type { IWebXRFeature } from "../webXRFeaturesManager";
-import type { Observer, EventState } from "../../Misc/observable";
-import { Observable } from "../../Misc/observable";
-import type { Nullable } from "../../types";
-import type { WebXRSessionManager } from "../webXRSessionManager";
+import { type IWebXRFeature } from "../webXRFeaturesManager";
+import { _MarkWebXRFeatureWithSpecificDisableWarning } from "../webXRFeatureWarningRegistry";
+import { type Observer, type EventState, Observable } from "../../Misc/observable";
+import { type Nullable } from "../../types";
+import { type WebXRSessionManager } from "../webXRSessionManager";
 import { Logger } from "core/Misc/logger";
 
 /**
@@ -12,6 +12,7 @@ import { Logger } from "core/Misc/logger";
  */
 export abstract class WebXRAbstractFeature implements IWebXRFeature {
     private _attached: boolean = false;
+    private _disableAutoAttachWarningEmitted: boolean = false;
     private _removeOnDetach: {
         observer: Nullable<Observer<any>>;
         observable: Observable<any>;
@@ -26,6 +27,9 @@ export abstract class WebXRAbstractFeature implements IWebXRFeature {
      * Should auto-attach be disabled?
      */
     public disableAutoAttach: boolean = false;
+
+    /** @internal */
+    public _autoAttachPolicyBeforeAttach?: boolean;
 
     protected _xrNativeFeatureName: string = "";
 
@@ -144,6 +148,21 @@ export abstract class WebXRAbstractFeature implements IWebXRFeature {
      */
     public isCompatible(): boolean {
         return true;
+    }
+
+    /**
+     * Disables future automatic attachment when a runtime capability required by the feature is unavailable.
+     * @param warning the specific warning explaining why the feature was disabled
+     * @returns false so feature attach implementations can return the result directly
+     */
+    protected _disableAutoAttach(warning: string): false {
+        if (!this._disableAutoAttachWarningEmitted) {
+            Logger.Warn(warning);
+            this._disableAutoAttachWarningEmitted = true;
+        }
+        _MarkWebXRFeatureWithSpecificDisableWarning(this);
+        this.disableAutoAttach = true;
+        return false;
     }
 
     /**

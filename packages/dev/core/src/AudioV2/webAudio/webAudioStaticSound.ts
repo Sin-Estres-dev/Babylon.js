@@ -1,29 +1,30 @@
-import type { Nullable } from "../../types";
-import type { AbstractAudioNode } from "../abstractAudio/abstractAudioNode";
-import type { IStaticSoundOptions, IStaticSoundPlayOptions, IStaticSoundStopOptions, IStaticSoundStoredOptions } from "../abstractAudio/staticSound";
-import { StaticSound } from "../abstractAudio/staticSound";
-import type { IStaticSoundBufferOptions } from "../abstractAudio/staticSoundBuffer";
-import { StaticSoundBuffer } from "../abstractAudio/staticSoundBuffer";
-import type { IStaticSoundInstanceOptions } from "../abstractAudio/staticSoundInstance";
-import { _StaticSoundInstance } from "../abstractAudio/staticSoundInstance";
-import { _HasSpatialAudioOptions } from "../abstractAudio/subProperties/abstractSpatialAudio";
-import type { _SpatialAudio } from "../abstractAudio/subProperties/spatialAudio";
+import { type Nullable } from "../../types";
+import { type AbstractAudioNode } from "../abstractAudio/abstractAudioNode";
+import {
+    type IStaticSoundCloneOptions,
+    type IStaticSoundOptions,
+    type IStaticSoundPlayOptions,
+    type IStaticSoundStopOptions,
+    type IStaticSoundStoredOptions,
+    StaticSound,
+} from "../abstractAudio/staticSound";
+import { type IStaticSoundBufferCloneOptions, type IStaticSoundBufferOptions, StaticSoundBuffer } from "../abstractAudio/staticSoundBuffer";
+import { type IStaticSoundInstanceOptions, _StaticSoundInstance } from "../abstractAudio/staticSoundInstance";
+import { _HasSpatialAudioOptions, type AbstractSpatialAudio } from "../abstractAudio/subProperties/abstractSpatialAudio";
 import { _StereoAudio } from "../abstractAudio/subProperties/stereoAudio";
-import { _CleanUrl, _FileExtensionRegex } from "../audioUtils";
+import { _CleanUrl, _FileExtensionRegex, _LoadArrayBufferFromUrlAsync } from "../audioUtils";
 import { SoundState } from "../soundState";
+import { _WebAudioParameterComponent } from "./components/webAudioParameterComponent";
 import { _WebAudioBusAndSoundSubGraph } from "./subNodes/webAudioBusAndSoundSubGraph";
 import { _SpatialWebAudio } from "./subProperties/spatialWebAudio";
-import type { _WebAudioEngine } from "./webAudioEngine";
-import type { IWebAudioInNode, IWebAudioOutNode, IWebAudioSuperNode } from "./webAudioNode";
+import { type _WebAudioEngine } from "./webAudioEngine";
+import { type IWebAudioInNode, type IWebAudioOutNode, type IWebAudioSuperNode } from "./webAudioNode";
 
 type StaticSoundSourceType = ArrayBuffer | AudioBuffer | StaticSoundBuffer | string | string[];
 
 /** @internal */
 export class _WebAudioStaticSound extends StaticSound implements IWebAudioSuperNode {
     private _buffer: _WebAudioStaticSoundBuffer;
-    private _spatial: Nullable<_SpatialWebAudio> = null;
-    private readonly _spatialAutoUpdate: boolean = true;
-    private readonly _spatialMinUpdateTime: number = 0;
     private _stereo: Nullable<_StereoAudio> = null;
 
     protected override readonly _options: IStaticSoundStoredOptions;
@@ -37,15 +38,7 @@ export class _WebAudioStaticSound extends StaticSound implements IWebAudioSuperN
 
     /** @internal */
     public constructor(name: string, engine: _WebAudioEngine, options: Partial<IStaticSoundOptions>) {
-        super(name, engine);
-
-        if (typeof options.spatialAutoUpdate === "boolean") {
-            this._spatialAutoUpdate = options.spatialAutoUpdate;
-        }
-
-        if (typeof options.spatialMinUpdateTime === "number") {
-            this._spatialMinUpdateTime = options.spatialMinUpdateTime;
-        }
+        super(name, engine, options);
 
         this._options = {
             autoplay: options.autoplay ?? false,
@@ -63,23 +56,23 @@ export class _WebAudioStaticSound extends StaticSound implements IWebAudioSuperN
     }
 
     /** @internal */
-    public async _init(source: StaticSoundSourceType, options: Partial<IStaticSoundOptions>): Promise<void> {
+    public async _initAsync(source: StaticSoundSourceType, options: Partial<IStaticSoundOptions>): Promise<void> {
         this._audioContext = this.engine._audioContext;
 
         if (source instanceof _WebAudioStaticSoundBuffer) {
-            this._buffer = source as _WebAudioStaticSoundBuffer;
+            this._buffer = source;
         } else if (typeof source === "string" || Array.isArray(source) || source instanceof ArrayBuffer || source instanceof AudioBuffer) {
             this._buffer = (await this.engine.createSoundBufferAsync(source, options)) as _WebAudioStaticSoundBuffer;
         }
 
         if (options.outBus) {
             this.outBus = options.outBus;
-        } else {
+        } else if (options.outBusAutoDefault !== false) {
             await this.engine.isReadyPromise;
             this.outBus = this.engine.defaultMainBus;
         }
 
-        await this._subGraph.init(options);
+        await this._subGraph.initAsync(options);
 
         if (_HasSpatialAudioOptions(options)) {
             this._initSpatialProperty();
@@ -89,7 +82,7 @@ export class _WebAudioStaticSound extends StaticSound implements IWebAudioSuperN
             this.play();
         }
 
-        this.engine._addNode(this);
+        this.engine._addSound(this);
     }
 
     /** @internal */
@@ -108,30 +101,28 @@ export class _WebAudioStaticSound extends StaticSound implements IWebAudioSuperN
     }
 
     /** @internal */
-    public override get spatial(): _SpatialAudio {
-        if (this._spatial) {
-            return this._spatial;
-        }
-        return this._initSpatialProperty();
+    public override get stereo(): _StereoAudio {
+        return this._stereo ?? (this._stereo = new _StereoAudio(this._subGraph));
     }
 
     /** @internal */
-    public override get stereo(): _StereoAudio {
-        return this._stereo ?? (this._stereo = new _StereoAudio(this._subGraph));
+    public override async cloneAsync(options: Nullable<Partial<IStaticSoundCloneOptions>> = null): Promise<StaticSound> {
+        const clone = await this.engine.createSoundAsync(this.name, options?.cloneBuffer ? this.buffer.clone() : this.buffer, this._options);
+
+        clone.outBus = options?.outBus ? options.outBus : this.outBus;
+
+        return clone;
     }
 
     /** @internal */
     public override dispose(): void {
         super.dispose();
 
-        this._spatial?.dispose();
-        this._spatial = null;
-
         this._stereo = null;
 
         this._subGraph.dispose();
 
-        this.engine._removeNode(this);
+        this.engine._removeSound(this);
     }
 
     /** @internal */
@@ -172,12 +163,12 @@ export class _WebAudioStaticSound extends StaticSound implements IWebAudioSuperN
         return true;
     }
 
-    private _initSpatialProperty(): _SpatialAudio {
-        if (!this._spatial) {
-            this._spatial = new _SpatialWebAudio(this._subGraph, this._spatialAutoUpdate, this._spatialMinUpdateTime);
-        }
+    protected override _createSpatialProperty(autoUpdate: boolean, minUpdateTime: number): AbstractSpatialAudio {
+        return new _SpatialWebAudio(this._subGraph, autoUpdate, minUpdateTime);
+    }
 
-        return this._spatial;
+    public _getOptions(): IStaticSoundStoredOptions {
+        return this._options;
     }
 
     private static _SubGraph = class extends _WebAudioBusAndSoundSubGraph {
@@ -206,15 +197,15 @@ export class _WebAudioStaticSoundBuffer extends StaticSoundBuffer {
         super(engine);
     }
 
-    public async _init(source: StaticSoundSourceType, options: Partial<IStaticSoundBufferOptions>): Promise<void> {
+    public async _initAsync(source: StaticSoundSourceType, options: Partial<IStaticSoundBufferOptions>): Promise<void> {
         if (source instanceof AudioBuffer) {
             this._audioBuffer = source;
         } else if (typeof source === "string") {
-            await this._initFromUrl(source);
+            await this._initFromUrlAsync(source);
         } else if (Array.isArray(source)) {
-            await this._initFromUrls(source, options.skipCodecCheck ?? false);
+            await this._initFromUrlsAsync(source, options.skipCodecCheck ?? false);
         } else if (source instanceof ArrayBuffer) {
-            await this._initFromArrayBuffer(source);
+            await this._initFromArrayBufferAsync(source);
         }
     }
 
@@ -238,26 +229,48 @@ export class _WebAudioStaticSoundBuffer extends StaticSoundBuffer {
         return this._audioBuffer.sampleRate;
     }
 
-    private async _initFromArrayBuffer(arrayBuffer: ArrayBuffer): Promise<void> {
+    /** @internal */
+    public override clone(options: Nullable<Partial<IStaticSoundBufferCloneOptions>> = null): StaticSoundBuffer {
+        const audioBuffer = new AudioBuffer({
+            length: this._audioBuffer.length,
+            numberOfChannels: this._audioBuffer.numberOfChannels,
+            sampleRate: this._audioBuffer.sampleRate,
+        });
+
+        for (let i = 0; i < this._audioBuffer.numberOfChannels; i++) {
+            audioBuffer.copyToChannel(this._audioBuffer.getChannelData(i), i);
+        }
+
+        const buffer = new _WebAudioStaticSoundBuffer(this.engine);
+        buffer._audioBuffer = audioBuffer;
+        buffer.name = options?.name ? options.name : this.name;
+
+        return buffer;
+    }
+
+    private async _initFromArrayBufferAsync(arrayBuffer: ArrayBuffer): Promise<void> {
         this._audioBuffer = await this.engine._audioContext.decodeAudioData(arrayBuffer);
     }
 
-    private async _initFromUrl(url: string): Promise<void> {
+    private async _initFromUrlAsync(url: string): Promise<void> {
         url = _CleanUrl(url);
-        await this._initFromArrayBuffer(await (await fetch(url)).arrayBuffer());
+        const { data } = await _LoadArrayBufferFromUrlAsync(url);
+        await this._initFromArrayBufferAsync(data);
     }
 
-    private async _initFromUrls(urls: string[], skipCodecCheck: boolean): Promise<void> {
+    private async _initFromUrlsAsync(urls: string[], skipCodecCheck: boolean): Promise<void> {
         for (const url of urls) {
             if (skipCodecCheck) {
-                await this._initFromUrl(url);
+                // eslint-disable-next-line no-await-in-loop
+                await this._initFromUrlAsync(url);
             } else {
                 const matches = url.match(_FileExtensionRegex);
                 const format = matches?.at(1);
                 if (format && this.engine.isFormatValid(format)) {
                     try {
-                        await this._initFromUrl(url);
-                    } catch (e) {
+                        // eslint-disable-next-line no-await-in-loop
+                        await this._initFromUrlAsync(url);
+                    } catch {
                         if (format && 0 < format.length) {
                             this.engine.flagInvalidFormat(format);
                         }
@@ -276,6 +289,9 @@ export class _WebAudioStaticSoundBuffer extends StaticSoundBuffer {
 class _WebAudioStaticSoundInstance extends _StaticSoundInstance implements IWebAudioOutNode {
     private _enginePlayTime: number = 0;
     private _enginePauseTime: number = 0;
+    private _isConnected: boolean = false;
+    private _pitch: Nullable<_WebAudioParameterComponent> = null;
+    private _playbackRate: Nullable<_WebAudioParameterComponent> = null;
     private _sourceNode: Nullable<AudioBufferSourceNode> = null;
     private _volumeNode: GainNode;
 
@@ -295,6 +311,20 @@ class _WebAudioStaticSoundInstance extends _StaticSoundInstance implements IWebA
     }
 
     /** @internal */
+    public override dispose(): void {
+        super.dispose();
+
+        this._pitch?.dispose();
+        this._playbackRate?.dispose();
+
+        this.stop();
+
+        this._deinitSourceNode();
+
+        this.engine.stateChangedObservable.removeCallback(this._onEngineStateChanged);
+    }
+
+    /** @internal */
     public get currentTime(): number {
         if (this._state === SoundState.Stopped) {
             return 0;
@@ -308,10 +338,17 @@ class _WebAudioStaticSoundInstance extends _StaticSoundInstance implements IWebA
         const restart = this._state === SoundState.Starting || this._state === SoundState.Started;
 
         if (restart) {
-            this.stop();
+            // Stop source node without sending `onEndedObservable` so instance's `dispose` function is not called.
+            const sourceNode = this._sourceNode;
             this._deinitSourceNode();
+            sourceNode?.stop();
+            this._state = SoundState.Stopped;
         }
 
+        // Seeking sets an absolute position that is fully described by `startOffset`, so any playback time accumulated
+        // across previous pause/resume cycles must be cleared. Otherwise the stale value leaks into the `currentTime`
+        // getter and the next `pause()` calculation, offsetting them by the total paused duration.
+        this._enginePauseTime = 0;
         this._options.startOffset = value;
 
         if (restart) {
@@ -324,17 +361,40 @@ class _WebAudioStaticSoundInstance extends _StaticSoundInstance implements IWebA
     }
 
     /** @internal */
-    public set pitch(value: number) {
+    public set loop(value: boolean) {
+        this._options.loop = value;
+
         if (this._sourceNode) {
-            this.engine._setAudioParam(this._sourceNode.detune, value);
+            this._sourceNode.loop = value;
         }
     }
 
     /** @internal */
-    public set playbackRate(value: number) {
+    public set loopStart(value: number) {
+        this._options.loopStart = value;
+
         if (this._sourceNode) {
-            this.engine._setAudioParam(this._sourceNode.playbackRate, value);
+            this._sourceNode.loopStart = value;
         }
+    }
+
+    /** @internal */
+    public set loopEnd(value: number) {
+        this._options.loopEnd = value;
+
+        if (this._sourceNode) {
+            this._sourceNode.loopEnd = value;
+        }
+    }
+
+    /** @internal */
+    public set pitch(value: number) {
+        this._pitch?.setTargetValue(value);
+    }
+
+    /** @internal */
+    public set playbackRate(value: number) {
+        this._playbackRate?.setTargetValue(value);
     }
 
     /** @internal */
@@ -344,19 +404,6 @@ class _WebAudioStaticSoundInstance extends _StaticSoundInstance implements IWebA
         }
 
         return this._enginePlayTime;
-    }
-
-    /** @internal */
-    public override dispose(): void {
-        super.dispose();
-
-        this._sourceNode = null;
-
-        this.stop();
-
-        this._deinitSourceNode();
-
-        this.engine.stateChangedObservable.removeCallback(this._onEngineStateChanged);
     }
 
     /** @internal */
@@ -389,13 +436,41 @@ class _WebAudioStaticSoundInstance extends _StaticSoundInstance implements IWebA
         let startOffset = this._options.startOffset;
 
         if (this._state === SoundState.Paused) {
-            startOffset += this.currentTime;
-            startOffset %= this._sound.buffer.duration;
+            const duration = this._sound.buffer.duration;
+            const elapsed = this._enginePauseTime;
+
+            if (this._options.loop) {
+                // Web Audio only loops over `[loopStart, loopEnd)` when they describe a valid sub-range; otherwise it
+                // loops over the whole buffer. Mirror that here (matching the `AudioBufferSourceNode` playback algorithm)
+                // to compute the correct resume position inside the loop region.
+                let loopStart = 0;
+                let loopEnd = duration;
+
+                if (this._options.loopStart >= 0 && this._options.loopEnd > 0 && this._options.loopStart < this._options.loopEnd) {
+                    loopStart = this._options.loopStart;
+                    loopEnd = Math.min(this._options.loopEnd, duration);
+                }
+
+                // Time spent before the playback position first reaches `loopEnd` and wraps back to `loopStart`.
+                const timeToLoopEnd = loopEnd - startOffset;
+
+                if (elapsed < timeToLoopEnd) {
+                    startOffset += elapsed;
+                } else {
+                    startOffset = loopStart + ((elapsed - timeToLoopEnd) % (loopEnd - loopStart));
+                }
+            } else {
+                startOffset += elapsed;
+                startOffset %= duration;
+            }
         }
 
         this._enginePlayTime = this.engine.currentTime + (options.waitTime ?? 0);
 
-        this._volumeNode.gain.value = options.volume ?? 1;
+        // Only override the volume when explicitly provided so resuming a paused instance keeps its current volume.
+        if (options.volume !== undefined) {
+            this._volumeNode.gain.value = options.volume;
+        }
 
         this._initSourceNode();
 
@@ -410,21 +485,28 @@ class _WebAudioStaticSoundInstance extends _StaticSoundInstance implements IWebA
 
     /** @internal */
     public pause(): void {
-        if (this._state === SoundState.Paused) {
+        if (this._state !== SoundState.Started && this._state !== SoundState.Starting) {
             return;
         }
+
+        const wasStarted = this._state === SoundState.Started;
 
         this._setState(SoundState.Paused);
         this._enginePauseTime += this.engine.currentTime - this._enginePlayTime;
 
-        this._sourceNode?.stop();
+        if (wasStarted) {
+            this._sourceNode?.stop();
+        } else {
+            this.engine.stateChangedObservable.removeCallback(this._onEngineStateChanged);
+        }
+
         this._deinitSourceNode();
     }
 
     /** @internal */
-    public resume(): void {
+    public resume(options: Partial<IStaticSoundPlayOptions> = {}): void {
         if (this._state === SoundState.Paused) {
-            this.play();
+            this.play(options);
         }
     }
 
@@ -434,12 +516,15 @@ class _WebAudioStaticSoundInstance extends _StaticSoundInstance implements IWebA
             return;
         }
 
-        this._setState(SoundState.Stopped);
+        if (this._state === SoundState.Started) {
+            const engineStopTime = this.engine.currentTime + (options.waitTime ?? 0);
+            this._sourceNode?.stop(engineStopTime);
+        }
 
-        const engineStopTime = this.engine.currentTime + (options.waitTime ?? 0);
-        this._sourceNode?.stop(engineStopTime);
-
-        this.engine.stateChangedObservable.removeCallback(this._onEngineStateChanged);
+        if (options.waitTime === undefined || options.waitTime <= 0) {
+            this._setState(SoundState.Stopped);
+            this.engine.stateChangedObservable.removeCallback(this._onEngineStateChanged);
+        }
     }
 
     protected override _connect(node: AbstractAudioNode): boolean {
@@ -452,6 +537,7 @@ class _WebAudioStaticSoundInstance extends _StaticSoundInstance implements IWebA
         // If the wrapped node is not available now, it will be connected later by the sound's subgraph.
         if (node instanceof _WebAudioStaticSound && node._inNode) {
             this._outNode?.connect(node._inNode);
+            this._isConnected = true;
         }
 
         return true;
@@ -466,6 +552,7 @@ class _WebAudioStaticSoundInstance extends _StaticSoundInstance implements IWebA
 
         if (node instanceof _WebAudioStaticSound && node._inNode) {
             this._outNode?.disconnect(node._inNode);
+            this._isConnected = false;
         }
 
         return true;
@@ -474,7 +561,10 @@ class _WebAudioStaticSoundInstance extends _StaticSoundInstance implements IWebA
     protected _onEnded = () => {
         this._enginePlayTime = 0;
 
-        this.onEndedObservable.notifyObservers(this);
+        if (this._state !== SoundState.Paused) {
+            this.onEndedObservable.notifyObservers(this);
+        }
+
         this._deinitSourceNode();
     };
 
@@ -483,7 +573,7 @@ class _WebAudioStaticSoundInstance extends _StaticSoundInstance implements IWebA
             return;
         }
 
-        if (!this._disconnect(this._sound)) {
+        if (this._isConnected && !this._disconnect(this._sound)) {
             throw new Error("Disconnect failed");
         }
 
@@ -503,6 +593,9 @@ class _WebAudioStaticSoundInstance extends _StaticSoundInstance implements IWebA
             if (!this._connect(this._sound)) {
                 throw new Error("Connect failed");
             }
+
+            this._pitch = new _WebAudioParameterComponent(this.engine, this._sourceNode.detune);
+            this._playbackRate = new _WebAudioParameterComponent(this.engine, this._sourceNode.playbackRate);
         }
 
         const node = this._sourceNode;

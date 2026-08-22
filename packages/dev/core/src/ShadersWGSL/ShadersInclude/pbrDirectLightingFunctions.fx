@@ -23,7 +23,7 @@ struct lightingInfo
 // Simulate area (small) lights by increasing roughness
 fn adjustRoughnessFromLightProperties(roughness: f32, lightRadius: f32, lightDistance: f32) -> f32 {
     #if defined(USEPHYSICALLIGHTFALLOFF) || defined(USEGLTFLIGHTFALLOFF)
-        // At small angle this approximation works. 
+        // At small angle this approximation works.
         var lightRoughness: f32 = lightRadius / lightDistance;
         // Distribution can sum.
         var totalRoughness: f32 = saturate(lightRoughness + roughness);
@@ -44,7 +44,16 @@ fn computeHemisphericDiffuseLighting(info: preLightingInfo, lightColor: vec3f, g
 #endif
 
 fn computeDiffuseLighting(info: preLightingInfo, lightColor: vec3f) -> vec3f {
-    var diffuseTerm: f32 = diffuseBRDF_Burley(info.NdotL, info.NdotV, info.VdotH, info.roughness);
+    var diffuseTerm: vec3f = vec3f(1.0 / PI);
+    #if BASE_DIFFUSE_MODEL == BRDF_DIFFUSE_MODEL_LEGACY
+        diffuseTerm = vec3f(diffuseBRDF_Burley(info.NdotL, info.NdotV, info.VdotH, info.roughness));
+    #elif BASE_DIFFUSE_MODEL == BRDF_DIFFUSE_MODEL_BURLEY
+        diffuseTerm = vec3f(diffuseBRDF_Burley(info.NdotL, info.NdotV, info.VdotH, info.diffuseRoughness));
+    #elif BASE_DIFFUSE_MODEL == BRDF_DIFFUSE_MODEL_EON
+        var clampedAlbedo: vec3f = clamp(info.surfaceAlbedo, vec3f(0.1), vec3f(1.0));
+        diffuseTerm = diffuseBRDF_EON(clampedAlbedo, info.diffuseRoughness, info.NdotL, info.NdotV, info.LdotV);
+        diffuseTerm /= clampedAlbedo;
+    #endif
     return diffuseTerm * info.attenuation * info.NdotL * lightColor;
 }
 
@@ -70,31 +79,35 @@ fn computeProjectionTextureDiffuseLighting(projectionLightTexture: texture_2d<f3
             transmittanceNdotL = mix(transmittance * wrapNdotL,  vec3f(wrapNdotL), trAdapt);
     #ifndef SS_TRANSLUCENCY_LEGACY
         }
-
-        return (transmittanceNdotL / PI) * info.attenuation * lightColor;
-    #endif
-
+        var diffuseTerm : vec3f = vec3f(1.0 / PI);
+        #if BASE_DIFFUSE_MODEL == BRDF_DIFFUSE_MODEL_LEGACY
+        diffuseTerm = vec3f(diffuseBRDF_Burley(
+                    info.NdotL, info.NdotV, info.VdotH, info.roughness));
+        #elif BASE_DIFFUSE_MODEL == BRDF_DIFFUSE_MODEL_BURLEY
+        diffuseTerm = vec3f(diffuseBRDF_Burley(
+                    info.NdotL, info.NdotV, info.VdotH, info.diffuseRoughness));
+        #elif BASE_DIFFUSE_MODEL == BRDF_DIFFUSE_MODEL_EON
+        var clampedAlbedo: vec3f = clamp(info.surfaceAlbedo, vec3f(0.1), vec3f(1.0));
+        diffuseTerm = diffuseBRDF_EON(clampedAlbedo, info.diffuseRoughness,
+                    info.NdotL, info.NdotV, info.LdotV);
+                    diffuseTerm /= clampedAlbedo;
+        #endif
+        return (transmittanceNdotL * diffuseTerm) * info.attenuation * lightColor;
+    #else
         let diffuseTerm = diffuseBRDF_Burley(NdotL, info.NdotV, info.VdotH, info.roughness);
         return diffuseTerm * transmittanceNdotL * info.attenuation * lightColor;
+    #endif
     }
 #endif
 
 #ifdef SPECULARTERM
-    fn computeSpecularLighting(info: preLightingInfo, N: vec3f, reflectance0: vec3f, reflectance90: vec3f, geometricRoughnessFactor: f32, lightColor: vec3f, ior: f32) -> vec3f {
+    fn computeSpecularLighting(info: preLightingInfo, N: vec3f, reflectance0: vec3f, fresnel: vec3f, geometricRoughnessFactor: f32, lightColor: vec3f) -> vec3f {
         var NdotH: f32 = saturateEps(dot(N, info.H));
         var roughness: f32 = max(info.roughness, geometricRoughnessFactor);
         var alphaG: f32 = convertRoughnessToAverageSlope(roughness);
-
-        #ifdef METALLICWORKFLOW
-            // Scale the reflectance by the IOR for values less than 1.5
-            var f90Mod = clamp(2.0 * (ior - 1.0), 0.0, 1.0);
-        #else
-            var f90Mod = 1.0;
-        #endif
-        var fresnel: vec3f = fresnelSchlickGGXVec3(info.VdotH, reflectance0, reflectance90 * f90Mod);
-
+        var modifiedFresnel: vec3f = fresnel;
         #ifdef IRIDESCENCE
-            fresnel = mix(fresnel, reflectance0, info.iridescenceIntensity);
+            modifiedFresnel = mix(fresnel, reflectance0, info.iridescenceIntensity);
         #endif
 
         var distribution: f32 = normalDistributionFunction_TrowbridgeReitzGGX(NdotH, alphaG);
@@ -105,19 +118,65 @@ fn computeProjectionTextureDiffuseLighting(projectionLightTexture: texture_2d<f3
             var smithVisibility: f32 = smithVisibility_TrowbridgeReitzGGXFast(info.NdotL, info.NdotV, alphaG);
         #endif
 
-        var specTerm: vec3f = fresnel * distribution * smithVisibility;
+        var specTerm: vec3f = modifiedFresnel * distribution * smithVisibility;
         return specTerm * info.attenuation * info.NdotL * lightColor;
     }
 
     #if defined(AREALIGHTUSED) && defined(AREALIGHTSUPPORTED)
-        fn computeAreaSpecularLighting(info: preLightingInfo, specularColor: vec3f) -> vec3f {
-            var fresnel:vec3f  = ( specularColor * info.areaLightFresnel.x + ( vec3f( 1.0 ) - specularColor ) * info.areaLightFresnel.y );
+        fn computeAreaSpecularLighting(info: preLightingInfo, specularColor: vec3f, reflectance0: vec3f, reflectance90: vec3f) -> vec3f {
+            var fresnel:vec3f  = reflectance0 * specularColor * info.areaLightFresnel.x + ( vec3f( 1.0 ) - specularColor ) * info.areaLightFresnel.y * reflectance90;
             return specularColor * fresnel * info.areaLightSpecular;
         }
     #endif
 #endif
 
-#ifdef ANISOTROPIC
+#ifdef FUZZ
+fn evalFuzz(L: vec3f, NdotL: f32, NdotV: f32, T: vec3f, B: vec3f, ltcLut: vec3f) -> f32
+{
+    // Cosine terms
+    if (NdotL <= 0.0f || NdotV <= 0.0f) {
+        return 0.0f;
+    }
+
+    // === 3. Build LTC transform ===
+    // This matrix warps the hemisphere to match the BRDF shape
+    let M = mat3x3f(
+        vec3f(ltcLut.r, 0.0f, 0.0f),
+        vec3f(ltcLut.g, 1.0f, 0.0f),
+        vec3f(0.0f, 0.0f, 1.0f)
+    );
+
+    // === 4. Transform light direction to local tangent space ===
+    let Llocal: vec3f = vec3f(dot(L, T), dot(L, B), NdotL);
+
+    // Apply the LTC transform
+    let Lwarp: vec3f = normalize(M * Llocal);
+
+    // === 5. Compute projected cosine term ===
+    let cosThetaWarp: f32 = max(Lwarp.z, 0.0f);
+    return cosThetaWarp * NdotL;
+}
+#endif
+
+#if defined(ANISOTROPIC) && defined(ANISOTROPIC_OPENPBR)
+    fn computeAnisotropicSpecularLighting(info: preLightingInfo, V: vec3f, N: vec3f, T: vec3f, B: vec3f, anisotropy: f32, geometricRoughnessFactor: f32, lightColor: vec3f) -> vec3f {
+        var NdotH: f32 = saturateEps(dot(N, info.H));
+        var TdotH: f32 = dot(T, info.H);
+        var BdotH: f32 = dot(B, info.H);
+        var TdotV: f32 = dot(T, V);
+        var BdotV: f32 = dot(B, V);
+        var TdotL: f32 = dot(T, info.L);
+        var BdotL: f32 = dot(B, info.L);
+        var alphaG: f32 = convertRoughnessToAverageSlope(info.roughness);
+        var alphaTB: vec2f = getAnisotropicRoughness(alphaG, anisotropy);
+
+        var distribution: f32 = normalDistributionFunction_BurleyGGX_Anisotropic(NdotH, TdotH, BdotH, alphaTB);
+        var smithVisibility: f32 = smithVisibility_GGXCorrelated_Anisotropic(info.NdotL, info.NdotV, TdotV, BdotV, TdotL, BdotL, alphaTB);
+
+        var specTerm: vec3f = vec3f(distribution * smithVisibility);
+        return specTerm * info.attenuation * info.NdotL * lightColor;
+    }
+#elif defined(ANISOTROPIC)
     fn computeAnisotropicSpecularLighting(info: preLightingInfo, V: vec3f, N: vec3f, T: vec3f, B: vec3f, anisotropy: f32, reflectance0: vec3f, reflectance90: vec3f, geometricRoughnessFactor: f32, lightColor: vec3f) -> vec3f {
         var NdotH: f32 = saturateEps(dot(N, info.H));
         var TdotH: f32 = dot(T, info.H);
@@ -192,4 +251,9 @@ fn computeProjectionTextureDiffuseLighting(projectionLightTexture: texture_2d<f3
         var sheenTerm: f32 = fresnel * distribution * visibility;
         return sheenTerm * info.attenuation * info.NdotL * lightColor;
     }
+#endif
+
+#if defined(CLUSTLIGHT_BATCH) && CLUSTLIGHT_BATCH > 0
+#include<clusteredLightingFunctions>
+#include<pbrClusteredLightingFunctions>[0..maxSimultaneousLights]
 #endif

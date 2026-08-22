@@ -1,4 +1,4 @@
-import { Matrix } from "../../Maths/math.vector";
+import { Matrix } from "../../Maths/math.vector.pure";
 /**
  * This represents all the required metrics to create a VR camera.
  * @see https://doc.babylonjs.com/features/featuresDeepDive/cameras/camera_introduction#device-orientation-camera
@@ -81,6 +81,7 @@ export class VRCameraMetrics {
     /**
      * @internal
      */
+    // eslint-disable-next-line @typescript-eslint/naming-convention
     public get leftHMatrix(): Matrix {
         const meters = this.hScreenSize / 4 - this.lensSeparationDistance / 2;
         const h = (4 * meters) / this.hScreenSize;
@@ -91,6 +92,7 @@ export class VRCameraMetrics {
     /**
      * @internal
      */
+    // eslint-disable-next-line @typescript-eslint/naming-convention
     public get rightHMatrix(): Matrix {
         const meters = this.hScreenSize / 4 - this.lensSeparationDistance / 2;
         const h = (4 * meters) / this.hScreenSize;

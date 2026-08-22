@@ -1,24 +1,22 @@
 import * as React from "react";
-import type { Root } from "react-dom/client";
-import { createRoot } from "react-dom/client";
+import { type Root, createRoot } from "react-dom/client";
 
-import type { IInspectorOptions } from "core/Debug/debugLayer";
-import type { Nullable } from "core/types";
-import type { Observer } from "core/Misc/observable";
-import { Observable } from "core/Misc/observable";
+import { type IInspectorOptions } from "core/Debug/debugLayer";
+import { type Nullable } from "core/types";
+import { type Observer, Observable } from "core/Misc/observable";
 import { EngineStore } from "core/Engines/engineStore";
-import type { Scene } from "core/scene";
+import { type Scene } from "core/scene";
 import { SceneLoader } from "core/Loading/sceneLoader";
 
 import { ActionTabsComponent } from "./components/actionTabs/actionTabsComponent";
 import { SceneExplorerComponent } from "./components/sceneExplorer/sceneExplorerComponent";
 import { EmbedHostComponent } from "./components/embedHost/embedHostComponent";
-import type { PropertyChangedEvent } from "./components/propertyChangedEvent";
+import { type PropertyChangedEvent } from "./components/propertyChangedEvent";
 import { GlobalState } from "./components/globalState";
-import type { IPopupComponentProps } from "./components/popupComponent";
-import { PopupComponent } from "./components/popupComponent";
+import { type IPopupComponentProps, PopupComponent } from "./components/popupComponent";
 import { CopyStyles } from "shared-ui-components/styleHelper";
 import { CreatePopup } from "shared-ui-components/popupHelper";
+import { DisposeInspectorGizmoManager } from "./inspectorGizmoManager";
 
 interface IInternalInspectorOptions extends IInspectorOptions {
     popup: boolean;
@@ -168,7 +166,7 @@ export class Inspector {
 
         // Prepare the scene explorer host
         if (parentControlExplorer) {
-            this._SceneExplorerHost = parentControlExplorer.ownerDocument!.createElement("div");
+            this._SceneExplorerHost = parentControlExplorer.ownerDocument.createElement("div");
 
             this._SceneExplorerHost.id = "scene-explorer-host";
             this._SceneExplorerHost.style.width = options.explorerWidth || "auto";
@@ -231,7 +229,7 @@ export class Inspector {
 
         // Prepare the inspector host
         if (parentControlActions) {
-            const host = parentControlActions.ownerDocument!.createElement("div");
+            const host = parentControlActions.ownerDocument.createElement("div");
 
             host.id = "inspector-host";
             host.style.width = options.inspectorWidth || "auto";
@@ -285,7 +283,7 @@ export class Inspector {
         this._InspectorOptions = null;
         // Prepare the inspector host
         if (parentControl) {
-            const host = parentControl.ownerDocument!.createElement("div");
+            const host = parentControl.ownerDocument.createElement("div");
 
             host.id = "embed-host";
             host.style.width = options.embedHostWidth || "auto";
@@ -489,7 +487,7 @@ export class Inspector {
         }
 
         // Create a container for previous elements
-        this._NewCanvasContainer = parentControl.ownerDocument!.createElement("div");
+        this._NewCanvasContainer = parentControl.ownerDocument.createElement("div");
         this._NewCanvasContainer.style.display = parentControl.style.display;
         parentControl.style.display = "flex";
 
@@ -538,10 +536,7 @@ export class Inspector {
                 this._GlobalState.enableCameraGizmo(g.camera, false);
             }
         }
-        if (this._Scene && this._Scene.reservedDataStore && this._Scene.reservedDataStore.gizmoManager) {
-            this._Scene.reservedDataStore.gizmoManager.dispose();
-            this._Scene.reservedDataStore.gizmoManager = null;
-        }
+        DisposeInspectorGizmoManager(this._Scene);
 
         if (this._NewCanvasContainer) {
             this._DestroyCanvasContainer();

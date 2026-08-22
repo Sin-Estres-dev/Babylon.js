@@ -1,6 +1,6 @@
 import * as React from "react";
-import type { Observable } from "core/Misc/observable";
-import type { PropertyChangedEvent } from "shared-ui-components/propertyChangedEvent";
+import { type Observable } from "core/Misc/observable";
+import { type PropertyChangedEvent } from "shared-ui-components/propertyChangedEvent";
 
 export interface ICheckBoxLineComponentProps {
     label: string;
@@ -37,7 +37,7 @@ export class CheckBoxLineComponent extends React.Component<ICheckBoxLineComponen
         let currentState: boolean;
 
         if (nextProps.isSelected) {
-            currentState = nextProps.isSelected!();
+            currentState = nextProps.isSelected();
         } else {
             currentState = nextProps.target[nextProps.propertyName!] == true;
         }

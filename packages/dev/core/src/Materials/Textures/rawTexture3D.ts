@@ -1,7 +1,7 @@
-import type { Scene } from "../../scene";
-import { Texture } from "./texture";
+import { type Scene } from "../../scene";
+import { Texture } from "./texture.pure";
 import { Constants } from "../../Engines/constants";
-import type { Nullable } from "../../types";
+import { type Nullable } from "../../types";
 /**
  * Class used to store 3D textures containing user data
  */
@@ -70,6 +70,6 @@ export class RawTexture3D extends Texture {
         if (!this._texture) {
             return;
         }
-        this._getEngine()!.updateRawTexture3D(this._texture, data, this._texture.format, this._texture!.invertY, null, this._texture.type);
+        this._getEngine()!.updateRawTexture3D(this._texture, data, this._texture.format, this._texture.invertY, null, this._texture.type);
     }
 }

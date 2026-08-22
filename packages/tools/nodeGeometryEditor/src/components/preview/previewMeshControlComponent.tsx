@@ -1,9 +1,9 @@
 import * as React from "react";
-import type { GlobalState } from "../../globalState";
+import { type GlobalState } from "../../globalState";
 import { Color3, Color4 } from "core/Maths/math.color";
 import { DataStorage } from "core/Misc/dataStorage";
-import type { Observer } from "core/Misc/observable";
-import type { Nullable } from "core/types";
+import { type Observer } from "core/Misc/observable";
+import { type Nullable } from "core/types";
 
 import popUpIcon from "./svgs/popOut.svg";
 import colorPicker from "./svgs/colorPicker.svg";
@@ -16,6 +16,7 @@ import offsetIcon from "./svgs/offset.svg";
 interface IPreviewMeshControlComponent {
     globalState: GlobalState;
     togglePreviewAreaComponent: () => void;
+    onMounted?: () => void;
 }
 
 interface IPreviewMeshControlComponentState {
@@ -45,6 +46,10 @@ export class PreviewMeshControlComponent extends React.Component<IPreviewMeshCon
     override componentWillUnmount() {
         this.props.globalState.onResetRequiredObservable.remove(this._onResetRequiredObserver);
         this.props.globalState.onRefreshPreviewMeshControlComponentRequiredObservable.remove(this._onRefreshPreviewMeshControlComponentRequiredObserver);
+    }
+
+    override componentDidMount(): void {
+        this.props.onMounted?.();
     }
 
     onPopUp() {

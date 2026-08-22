@@ -1,6 +1,5 @@
 import * as React from "react";
-import type { GlobalState } from "./globalState";
-import { GUIEditorTool } from "./globalState";
+import { type GlobalState, GUIEditorTool } from "./globalState";
 import { PropertyTabComponent } from "./components/propertyTab/propertyTabComponent";
 import { Portal } from "./portal";
 import { LogComponent } from "./components/log/logComponent";
@@ -11,9 +10,9 @@ import { MessageDialog } from "shared-ui-components/components/MessageDialog";
 import { SceneExplorerComponent } from "./components/sceneExplorer/sceneExplorerComponent";
 import { CommandBarComponent } from "./components/commandBarComponent";
 import { GizmoWrapper } from "./diagram/gizmoWrapper";
-import type { Nullable } from "core/types";
+import { type Nullable } from "core/types";
 import { ArtBoardComponent } from "./diagram/artBoard";
-import type { Control } from "gui/2D/controls/control";
+import { type Control } from "gui/2D/controls/control";
 import { ControlTypes } from "./controlTypes";
 
 import "./main.scss";
@@ -21,10 +20,11 @@ import "./scss/header.scss";
 
 import toolbarExpandIcon from "./imgs/toolbarExpandIcon.svg";
 import toolbarCollapseIcon from "./imgs/toolbarCollapseIcon.svg";
-import type { Observer } from "core/Misc/observable";
+import { type Observer } from "core/Misc/observable";
 
 interface IGraphEditorProps {
     globalState: GlobalState;
+    onReady?: () => Promise<void>;
 }
 
 interface IGraphEditorState {
@@ -51,6 +51,8 @@ export class WorkbenchEditor extends React.Component<IGraphEditorProps, IGraphEd
         }
         document.addEventListener("keydown", this.addToolControls);
         document.addEventListener("keyup", this.removePressToolControls);
+        // eslint-disable-next-line @typescript-eslint/no-floating-promises
+        this.props.onReady?.();
     }
 
     override componentWillUnmount() {
@@ -128,13 +130,17 @@ export class WorkbenchEditor extends React.Component<IGraphEditorProps, IGraphEd
     }
 
     onPointerDown(evt: React.PointerEvent<HTMLDivElement>) {
-        if (evt.button !== 0) return;
+        if (evt.button !== 0) {
+            return;
+        }
         this._moveInProgress = true;
         evt.currentTarget.setPointerCapture(evt.pointerId);
     }
 
     onPointerUp(evt: React.PointerEvent<HTMLDivElement>) {
-        if (evt.button !== 0) return;
+        if (evt.button !== 0) {
+            return;
+        }
         this._moveInProgress = false;
         evt.currentTarget.releasePointerCapture(evt.pointerId);
     }
@@ -144,7 +150,7 @@ export class WorkbenchEditor extends React.Component<IGraphEditorProps, IGraphEd
             return;
         }
 
-        const rootElement = evt.currentTarget.ownerDocument!.getElementById("gui-editor-workbench-root") as HTMLDivElement;
+        const rootElement = evt.currentTarget.ownerDocument.getElementById("gui-editor-workbench-root") as HTMLDivElement;
 
         const maxWidth = this.props.globalState.hostWindow.innerWidth;
 

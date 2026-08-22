@@ -1,13 +1,11 @@
-// eslint-disable-next-line import/no-internal-modules
-import type { Nullable } from "core/index";
-// eslint-disable-next-line import/no-internal-modules
-import type { LoadModelOptions, ViewerElement } from "viewer/index";
+import { type Nullable } from "core/index";
+import { type LoadModelOptions, type ViewerElement } from "viewer/full/index";
 
 import { Deferred } from "core/Misc/deferred";
 import { GetRegisteredSceneLoaderPluginMetadata } from "core/Loading/sceneLoader";
 import { FilesInputStore } from "core/Misc/filesInputStore";
 
-async function pickFile(): Promise<Nullable<Iterable<File>>> {
+async function PickFileAsync(): Promise<Nullable<Iterable<File>>> {
     const input = document.createElement("input");
     input.type = "file";
     input.multiple = true;
@@ -85,7 +83,7 @@ export async function LoadModel(viewerElement: ViewerElement, source: string | F
 }
 
 export async function PickModel(viewerElement: ViewerElement, options?: LoadModelOptions) {
-    const files = await pickFile();
+    const files = await PickFileAsync();
 
     if (files) {
         await LoadModel(viewerElement, files, options);

@@ -1,16 +1,16 @@
-import type { Scene } from "./scene";
-import type { SmartArrayNoDuplicate } from "./Misc/smartArray";
-import type { Nullable } from "./types";
-import type { PickingInfo } from "./Collisions/pickingInfo";
-import type { IPointerEvent } from "./Events/deviceInputEvents";
+import { type Scene } from "./scene";
+import { type SmartArrayNoDuplicate } from "./Misc/smartArray";
+import { type Nullable } from "./types";
+import { type PickingInfo } from "./Collisions/pickingInfo";
+import { type IPointerEvent } from "./Events/deviceInputEvents";
 
-import type { Mesh } from "./Meshes/mesh";
-import type { Effect } from "./Materials/effect";
-import type { Camera } from "./Cameras/camera";
-import type { AbstractMesh } from "./Meshes/abstractMesh";
-import type { SubMesh } from "./Meshes/subMesh";
-import type { RenderTargetTexture } from "./Materials/Textures/renderTargetTexture";
-import type { IAssetContainer } from "./IAssetContainer";
+import { type Mesh } from "./Meshes/mesh";
+import { type Effect } from "./Materials/effect";
+import { type Camera } from "./Cameras/camera";
+import { type AbstractMesh } from "./Meshes/abstractMesh";
+import { type SubMesh } from "./Meshes/subMesh";
+import { type RenderTargetTexture } from "./Materials/Textures/renderTargetTexture";
+import { type IAssetContainer } from "./IAssetContainer";
 
 /**
  * Groups all the scene component constants in one place to ease maintenance.
@@ -39,8 +39,10 @@ export class SceneComponentConstants {
     public static readonly NAME_AUDIO = "Audio";
     public static readonly NAME_FLUIDRENDERER = "FluidRenderer";
     public static readonly NAME_IBLCDFGENERATOR = "iblCDFGenerator";
+    public static readonly NAME_CLUSTEREDLIGHTING = "ClusteredLighting";
 
     public static readonly STEP_ISREADYFORMESH_EFFECTLAYER = 0;
+    public static readonly STEP_ISREADYFORMESH_DEPTHRENDERER = 1;
 
     public static readonly STEP_BEFOREEVALUATEACTIVEMESH_BOUNDINGBOXRENDERER = 0;
 
@@ -96,6 +98,7 @@ export class SceneComponentConstants {
 
     public static readonly STEP_GATHERACTIVECAMERARENDERTARGETS_DEPTHRENDERER = 0;
     public static readonly STEP_GATHERACTIVECAMERARENDERTARGETS_FLUIDRENDERER = 1;
+    public static readonly STEP_GATHERACTIVECAMERARENDERTARGETS_CLUSTEREDLIGHTING = 2;
 
     public static readonly STEP_POINTERMOVE_SPRITE = 0;
     public static readonly STEP_POINTERDOWN_SPRITE = 0;
@@ -131,7 +134,7 @@ export interface ISceneComponent {
     rebuild(): void;
 
     /**
-     * Disposes the component and the associated ressources.
+     * Disposes the component and the associated resources.
      */
     dispose(): void;
 }
@@ -252,7 +255,7 @@ export class Stage<T extends Function> extends Array<{ index: number; component:
      * @returns A new instance of a Stage
      */
     static Create<T extends Function>(): Stage<T> {
-        return Object.create(Stage.prototype);
+        return Object.create(Stage.prototype) as Stage<T>;
     }
 
     /**
@@ -263,7 +266,7 @@ export class Stage<T extends Function> extends Array<{ index: number; component:
      */
     public registerStep(index: number, component: ISceneComponent, action: T): void {
         let i = 0;
-        let maxIndex = Number.MAX_VALUE;
+        let maxIndex: number;
         for (; i < this.length; i++) {
             const step = this[i];
             maxIndex = step.index;

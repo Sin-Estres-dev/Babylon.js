@@ -1,8 +1,8 @@
-import type { GlobalState } from "./globalState";
-import type { Nullable } from "core/types";
-import type { GraphFrame } from "shared-ui-components/nodeGraphSystem/graphFrame";
-import type { NodeRenderGraph } from "core/FrameGraph/Node/nodeRenderGraph";
-import type { NodeRenderGraphBlock } from "core/FrameGraph/Node/nodeRenderGraphBlock";
+import { type GlobalState } from "./globalState";
+import { type Nullable } from "core/types";
+import { type GraphFrame } from "shared-ui-components/nodeGraphSystem/graphFrame";
+import { type NodeRenderGraph } from "core/FrameGraph/Node/nodeRenderGraph";
+import { type NodeRenderGraphBlock } from "core/FrameGraph/Node/nodeRenderGraphBlock";
 
 export class SerializationTools {
     public static UpdateLocations(renderGraph: NodeRenderGraph, globalState: GlobalState, frame?: Nullable<GraphFrame>) {
@@ -38,13 +38,13 @@ export class SerializationTools {
     }
 
     public static Deserialize(serializationObject: any, globalState: GlobalState) {
-        globalState.nodeRenderGraph!.parseSerializedObject(serializationObject);
+        globalState.nodeRenderGraph.parseSerializedObject(serializationObject);
         globalState.onIsLoadingChanged.notifyObservers(false);
     }
 
     public static AddFrameToRenderGraph(serializationObject: any, globalState: GlobalState, currentRenderGraph: NodeRenderGraph) {
         this.UpdateLocations(currentRenderGraph, globalState);
-        globalState.nodeRenderGraph!.parseSerializedObject(serializationObject, true);
+        globalState.nodeRenderGraph.parseSerializedObject(serializationObject, true);
         globalState.onImportFrameObservable.notifyObservers(serializationObject);
         globalState.onIsLoadingChanged.notifyObservers(false);
     }

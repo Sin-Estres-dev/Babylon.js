@@ -1,3 +1,5 @@
+#if SCENE_MRT_COUNT > 0
+
 float writeGeometryInfo = finalColor.a > ALPHATESTVALUE ? 1.0 : 0.0;
 
 #ifdef PREPASS_POSITION
@@ -30,7 +32,7 @@ float writeGeometryInfo = finalColor.a > ALPHATESTVALUE ? 1.0 : 0.0;
     vec3 sqAlbedo = sqrt(surfaceAlbedo); // for pre and post scatter
 #endif
 
-#ifdef PREPASS_IRRADIANCE
+#ifdef PREPASS_IRRADIANCE_LEGACY
     vec3 irradiance = finalDiffuse;
     #ifndef UNLIT
         #ifdef REFLECTION
@@ -50,9 +52,20 @@ float writeGeometryInfo = finalColor.a > ALPHATESTVALUE ? 1.0 : 0.0;
         float scatteringDiffusionProfile = 255.;
     #endif
 
-    gl_FragData[PREPASS_IRRADIANCE_INDEX] = vec4(clamp(irradiance, vec3(0.), vec3(1.)), writeGeometryInfo * scatteringDiffusionProfile / 255.); // Irradiance + SS diffusion profile
-#elif defined(PREPASS_COLOR)
-    gl_FragData[PREPASS_COLOR_INDEX] = vec4(finalColor.rgb, finalColor.a);
+    gl_FragData[PREPASS_IRRADIANCE_LEGACY_INDEX] = vec4(clamp(irradiance, vec3(0.), vec3(1.)), writeGeometryInfo * scatteringDiffusionProfile / 255.); // Irradiance + SS diffusion profile
+#else
+    #ifdef PREPASS_IRRADIANCE
+        vec3 irradiance = finalDiffuse;
+        #ifndef UNLIT
+            #ifdef REFLECTION
+                irradiance += finalIrradiance;
+            #endif
+        #endif
+        gl_FragData[PREPASS_IRRADIANCE_INDEX] = vec4(irradiance, writeGeometryInfo);
+    #endif
+    #if defined(PREPASS_COLOR)
+        gl_FragData[PREPASS_COLOR_INDEX] = vec4(finalColor.rgb, finalColor.a);
+    #endif
 #endif
 
 #ifdef PREPASS_DEPTH
@@ -61,6 +74,10 @@ float writeGeometryInfo = finalColor.a > ALPHATESTVALUE ? 1.0 : 0.0;
 
 #ifdef PREPASS_SCREENSPACE_DEPTH
     gl_FragData[PREPASS_SCREENSPACE_DEPTH_INDEX] = vec4(gl_FragCoord.z, 0.0, 0.0, writeGeometryInfo);
+#endif
+
+#ifdef PREPASS_NORMALIZED_VIEW_DEPTH
+    gl_FragData[PREPASS_NORMALIZED_VIEW_DEPTH_INDEX] = vec4(vNormViewDepth, 0.0, 0.0, writeGeometryInfo);
 #endif
 
 #ifdef PREPASS_NORMAL
@@ -85,4 +102,6 @@ float writeGeometryInfo = finalColor.a > ALPHATESTVALUE ? 1.0 : 0.0;
     #else
         gl_FragData[PREPASS_REFLECTIVITY_INDEX] = vec4( 0.0, 0.0, 0.0, 1.0 ) * writeGeometryInfo;
     #endif
+#endif
+
 #endif

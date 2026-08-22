@@ -1,15 +1,18 @@
-import { Vector3, Quaternion, Matrix, TmpVectors } from "../../Maths/math.vector";
-import type { Scene } from "../../scene";
-import type { DeepImmutableObject } from "../../types";
-import type { PhysicsBody } from "./physicsBody";
+import { Vector3, Quaternion, Matrix, TmpVectors } from "../../Maths/math.vector.pure";
+import { type Scene } from "../../scene";
+import { type DeepImmutableObject } from "../../types";
+import { PhysicsBody } from "./physicsBody";
 import { PhysicsShapeCapsule, type PhysicsShape } from "./physicsShape";
 import { PhysicsMotionType } from "./IPhysicsEnginePlugin";
-import type { HavokPlugin } from "./Plugins/havokPlugin";
-import { BuildArray } from "core/Misc/arrayTools";
+import { type HavokPlugin } from "./Plugins/havokPlugin";
+import { BuildArray } from "../../Misc/arrayTools";
+import { TransformNode } from "../../Meshes/transformNode.pure";
+import { Observable } from "../../Misc/observable";
 
 /**
  * Shape properties for the character controller
  */
+// eslint-disable-next-line @typescript-eslint/naming-convention
 export interface CharacterShapeOptions {
     /**
      * optional shape used for collision detection
@@ -24,6 +27,29 @@ export interface CharacterShapeOptions {
      */
     capsuleRadius?: number;
 }
+
+/**
+ * Collision event data for the character controller
+ */
+export interface ICharacterControllerCollisionEvent {
+    /**
+     * The collider physics body
+     */
+    collider: PhysicsBody;
+    /**
+     * Index of the collider in instances
+     */
+    colliderIndex: number;
+    /**
+     * Separation force applied to the collider
+     */
+    impulse: Vector3;
+    /**
+     * Position where the impulse is applied
+     */
+    impulsePosition: Vector3;
+}
+
 /**
  * State of the character on the surface
  */
@@ -36,6 +62,7 @@ export const enum CharacterSupportedState {
 /**
  * Surface information computed by checkSupport method
  */
+// eslint-disable-next-line @typescript-eslint/naming-convention
 export interface CharacterSurfaceInfo {
     /**
      * Indicates whether the surface is dynamic.
@@ -64,8 +91,7 @@ export interface CharacterSurfaceInfo {
     averageAngularSurfaceVelocity: Vector3;
 }
 
-/** @internal */
-interface Contact {
+interface IContact {
     /** @internal */
     position: Vector3;
     /** @internal */
@@ -80,8 +106,7 @@ interface Contact {
     allowedPenetration: number;
 }
 
-/** @internal */
-interface SurfaceConstraintInfo {
+interface ISurfaceConstraintInfo {
     /** @internal */
     planeNormal: Vector3;
     /** @internal */
@@ -102,15 +127,12 @@ interface SurfaceConstraintInfo {
     priority: number;
 }
 
-/** @internal */
 const enum SurfaceConstraintInteractionStatus {
     OK,
     FAILURE_3D,
     FAILURE_2D,
 }
-
-/** @internal */
-interface SurfaceConstraintInteraction {
+interface ISurfaceConstraintInteraction {
     /** @internal */
     touched: boolean;
     /** @internal */
@@ -132,7 +154,7 @@ class SimplexSolverOutput {
     /** @internal */
     public deltaTime: number;
     /** @internal */
-    public planeInteractions: SurfaceConstraintInteraction[];
+    public planeInteractions: ISurfaceConstraintInteraction[];
 }
 
 /** @internal */
@@ -140,9 +162,9 @@ class SimplexSolverActivePlanes {
     /** @internal */
     public index: number;
     /** @internal */
-    public constraint: SurfaceConstraintInfo;
+    public constraint: ISurfaceConstraintInfo;
     /** @internal */
-    public interaction: SurfaceConstraintInteraction;
+    public interaction: ISurfaceConstraintInteraction;
 
     /** @internal */
     public copyFrom(other: SimplexSolverActivePlanes) {
@@ -161,19 +183,18 @@ class SimplexSolverInfo {
     /** @internal */
     public currentTime: number = 0;
     /** @internal */
-    public inputConstraints: SurfaceConstraintInfo[];
+    public inputConstraints: ISurfaceConstraintInfo[];
     /** @internal */
-    public outputInteractions: SurfaceConstraintInteraction[];
+    public outputInteractions: ISurfaceConstraintInteraction[];
     /** @internal */
-    public getOutput(constraint: SurfaceConstraintInfo): SurfaceConstraintInteraction {
+    public getOutput(constraint: ISurfaceConstraintInfo): ISurfaceConstraintInteraction {
         return this.outputInteractions[this.inputConstraints.indexOf(constraint)]; //<todo.eoin This is O(1) in C++! Equivalent in TS?
     }
 }
 
 /** @internal */
-function contactFromCast(hp: HavokPlugin, cp: any /*ContactPoint*/, castPath: Vector3, hitFraction: number, keepDistance: number): Contact {
-    //@ts-ignore
-    const bodyMap = hp._bodies;
+function ContactFromCast(hp: HavokPlugin, cp: any /*ContactPoint*/, castPath: Vector3, hitFraction: number, keepDistance: number): IContact {
+    const bodyMap = (hp as any)._bodies;
 
     const normal = Vector3.FromArray(cp[4]);
     const dist = -hitFraction * castPath.dot(normal);
@@ -196,13 +217,18 @@ export class PhysicsCharacterController {
     private _velocity: Vector3;
     private _lastVelocity: Vector3;
     private _shape: PhysicsShape;
-    private _manifold: Contact[] = [];
+    private _body: PhysicsBody;
+    private _transformNode: TransformNode;
+    private _ownShape: boolean;
+    private _shapeOptions: CharacterShapeOptions;
+    private _manifold: IContact[] = [];
+    private _stepUpSavedManifold: IContact[] = [];
     private _lastDisplacement: Vector3;
     private _contactAngleSensitivity = 10.0;
     private _lastInvDeltaTime: number;
     private _scene: Scene;
     private _tmpMatrix = new Matrix();
-    private _tmpVecs: Vector3[] = BuildArray(31, Vector3.Zero);
+    private _tmpVecs: Vector3[] = BuildArray(32, Vector3.Zero);
 
     /**
      * minimum distance to make contact
@@ -235,11 +261,52 @@ export class PhysicsCharacterController {
      */
     public dynamicFriction = 1;
     /**
-     * cosine value of slop angle that can be climbed
+     * cosine value of slope angle that can be climbed
      * computed as `Math.cos(Math.PI * (angleInDegree / 180.0));`
      * default 0.5 (value for a 60deg angle)
      */
     public maxSlopeCosine = 0.5;
+    /**
+     * Maximum height the character can automatically step up onto a walkable surface.
+     * When greater than 0 the controller enforces this as a strict cap on step climbing,
+     * independent of the collision shape's geometry:
+     *
+     *  - Obstacles whose top is at most maxStepHeight above the character's foot are
+     *    climbed (either rolled over naturally by the capsule, or snapped up via the
+     *    step-up sweep when the simplex would otherwise be blocked).
+     *  - Obstacles taller than maxStepHeight are blocked, even ones the capsule's
+     *    rounded bottom would otherwise glide over.
+     *
+     * This is enforced by demoting any "walkable" contact that sits more than
+     * maxStepHeight above the foot into an extra horizontal wall constraint, so the
+     * step-height limit does not depend on the capsule radius. As a documented side
+     * effect, slopes whose contact rises above maxStepHeight (roughly when
+     * `capsuleRadius * (1 - cos(slopeAngle)) > maxStepHeight`) are also treated as
+     * walls. Pick maxStepHeight large enough to clear the slope angles you want to
+     * remain walkable, or rely on `maxSlopeCosine` alone (with maxStepHeight = 0)
+     * when the rounded-capsule riding behavior is acceptable.
+     *
+     * Step-up only triggers against STATIC and ANIMATED bodies. Dynamic bodies fall
+     * through to normal contact resolution and pushing behavior.
+     *
+     * Thin walls / fences with floor behind them are not considered steppable: the
+     * landing must be measurably higher than the starting position along `up`.
+     *
+     * The foot is computed as `position - up * footOffset`. Override `footOffset` if
+     * you supply a custom collision shape whose center is not at half-height.
+     *
+     * Assumes `up` is a unit vector.
+     *
+     * default 0 (disabled)
+     */
+    public maxStepHeight = 0;
+    /**
+     * Distance from the body's `position` to the character's foot along `up`.
+     * Used by `maxStepHeight` to measure how high a contact sits above the foot.
+     * Defaults to half the capsule height passed at construction. Override when
+     * supplying a custom collision shape whose center is not at half-height.
+     */
+    public footOffset: number;
     /**
      * character maximum speed
      * default 10
@@ -270,8 +337,18 @@ export class PhysicsCharacterController {
      * default 0
      */
     public characterMass = 0;
+
+    /**
+     * Observable for trigger entered and trigger exited events
+     */
+    public onTriggerCollisionObservable = new Observable<ICharacterControllerCollisionEvent>();
+
     private _startCollector;
     private _castCollector;
+
+    // If the difference between the cast displacement and the simplex solver output position is less than this
+    // value (per component), do not do a second cast to check if it's possible to reach the output position.
+    private _displacementEps = 1e-4;
 
     /**
      * instanciate a new characterController
@@ -285,9 +362,18 @@ export class PhysicsCharacterController {
         this._lastVelocity = Vector3.Zero();
         const r = characterShapeOptions.capsuleRadius ?? 0.6;
         const h = characterShapeOptions.capsuleHeight ?? 1.8;
+        this.footOffset = h * 0.5;
         this._tmpVecs[0].set(0, h * 0.5 - r, 0);
         this._tmpVecs[1].set(0, -h * 0.5 + r, 0);
+        this._ownShape = !characterShapeOptions.shape;
+        this._shapeOptions = characterShapeOptions;
         this._shape = characterShapeOptions.shape ?? new PhysicsShapeCapsule(this._tmpVecs[0], this._tmpVecs[1], r, scene);
+        this._transformNode = new TransformNode("CCTransformNode", scene);
+        this._transformNode.position.copyFrom(this._position);
+        this._body = new PhysicsBody(this._transformNode, PhysicsMotionType.ANIMATED, false, scene);
+        this._body.setMassProperties({ inertia: Vector3.ZeroReadOnly });
+        this._body.shape = this._shape;
+        this._body.disablePreStep = false;
         this._lastInvDeltaTime = 1.0 / 60.0;
         this._lastDisplacement = Vector3.Zero();
         this._scene = scene;
@@ -297,6 +383,84 @@ export class PhysicsCharacterController {
 
         this._startCollector = hknp.HP_QueryCollector_Create(16)[1];
         this._castCollector = hknp.HP_QueryCollector_Create(16)[1];
+    }
+
+    /**
+     * Dispose the character controller
+     */
+    public dispose() {
+        if (this._ownShape) {
+            this._shape.dispose();
+        }
+        this._body.dispose();
+        this._transformNode.dispose();
+
+        const hk = this._scene.getPhysicsEngine()!.getPhysicsPlugin() as HavokPlugin;
+        const hknp = hk._hknp;
+        hknp.HP_QueryCollector_Release(this._startCollector);
+        hknp.HP_QueryCollector_Release(this._castCollector);
+    }
+
+    /**
+     * Get shape used for collision
+     */
+    public get shape() {
+        return this._shape;
+    }
+
+    /**
+     * Set shape used for collision
+     */
+    public set shape(value: PhysicsShape) {
+        this._body.shape = value;
+        if (this._ownShape) {
+            this._shape.dispose();
+        }
+        this._shape = value;
+        this._ownShape = false;
+    }
+
+    /**
+     * Get the shape options used to build the collision shape
+     */
+    public get shapeOptions(): CharacterShapeOptions {
+        return this._shapeOptions;
+    }
+
+    /**
+     * Set new shape options and rebuild the collision shape accordingly.
+     * When the options provide an explicit `shape`, it is used directly; otherwise
+     * a capsule is created from the `capsuleHeight` / `capsuleRadius` values. The
+     * resulting shape is assigned through the shape setter, which releases the
+     * previously owned shape.
+     * @param characterShapeOptions character physics shape options
+     * @param preserveFootPosition when true (default), the controller position is adapted so the
+     * world-space foot position (center - up * footOffset) is kept fixed as the height changes; when
+     * false, the position is left unchanged.
+     */
+    public setShapeOptions(characterShapeOptions: CharacterShapeOptions, preserveFootPosition = true) {
+        this._shapeOptions = characterShapeOptions;
+        const r = characterShapeOptions.capsuleRadius ?? 0.6;
+        const h = characterShapeOptions.capsuleHeight ?? 1.8;
+        const newFootOffset = h * 0.5;
+
+        if (preserveFootPosition) {
+            // Compute the current world-space foot position (center - up * footOffset), then move the
+            // center so the feet stay fixed for the new half-height: center = foot + up * newFootOffset.
+            const foot = this._tmpVecs[2];
+            this.up.scaleToRef(this.footOffset, foot);
+            this._position.subtractToRef(foot, foot);
+            this.up.scaleToRef(newFootOffset, this._tmpVecs[3]);
+            foot.addToRef(this._tmpVecs[3], this._position);
+            this._transformNode.position.copyFrom(this._position);
+        }
+
+        this.footOffset = newFootOffset;
+        this._tmpVecs[0].set(0, h * 0.5 - r, 0);
+        this._tmpVecs[1].set(0, -h * 0.5 + r, 0);
+        const ownShape = !characterShapeOptions.shape;
+        this.shape = characterShapeOptions.shape ?? new PhysicsShapeCapsule(this._tmpVecs[0], this._tmpVecs[1], r, this._scene);
+        this._ownShape = ownShape;
     }
 
     /**
@@ -313,6 +477,7 @@ export class PhysicsCharacterController {
      */
     public setPosition(position: Vector3) {
         this._position.copyFrom(position);
+        this._transformNode.position.copyFrom(this._position);
     }
 
     /**
@@ -354,7 +519,7 @@ export class PhysicsCharacterController {
         arm.addToRef(body.body.getLinearVelocity(body.index), result);
     }
 
-    protected _compareContacts(contactA: Contact, contactB: Contact): number {
+    protected _compareContacts(contactA: IContact, contactB: IContact): number {
         const angSquared = (1.0 - contactA.normal.dot(contactB.normal)) * this._contactAngleSensitivity * this._contactAngleSensitivity;
         const planeDistSquared = (contactA.distance - contactB.distance) * (contactA.distance * contactB.distance);
 
@@ -370,7 +535,7 @@ export class PhysicsCharacterController {
         return fitness;
     }
 
-    protected _findContact(referenceContact: Contact, contactList: Contact[], threshold: number) {
+    protected _findContact(referenceContact: IContact, contactList: IContact[], threshold: number) {
         let bestIdx = -1;
         let bestFitness = threshold;
         for (let i = 0; i < contactList.length; i++) {
@@ -445,7 +610,7 @@ export class PhysicsCharacterController {
             for (let i = 0; i < numCastHits; i++) {
                 const [fraction, , hitWorld] = hknp.HP_QueryCollector_GetShapeCastResult(castCollector, i)[1];
                 if (closestHitBody == null) {
-                    const contact = contactFromCast(hk, hitWorld, castPath, fraction, this.keepDistance);
+                    const contact = ContactFromCast(hk, hitWorld, castPath, fraction, this.keepDistance);
                     closestHitBody = hitWorld[0][0];
                     const bestMatch = this._findContact(contact, this._manifold, 0.1);
                     if (bestMatch == -1) {
@@ -468,7 +633,9 @@ export class PhysicsCharacterController {
             let e2 = e1 - 1;
             for (; e2 >= 0; e2--) {
                 const fitness = this._compareContacts(this._manifold[e1], this._manifold[e2]);
-                if (fitness < 0.1) break;
+                if (fitness < 0.1) {
+                    break;
+                }
             }
             if (e2 >= 0) {
                 this._manifold.slice(e1, 1);
@@ -478,7 +645,10 @@ export class PhysicsCharacterController {
         return numHitBodies;
     }
 
-    protected _createSurfaceConstraint(contact: Contact, timeTravelled: number): SurfaceConstraintInfo {
+    // Store previous positions per body for velocity calculation
+    protected _bodyPositionTracking = new Map();
+
+    protected _createSurfaceConstraint(dt: number, contact: IContact, timeTravelled: number): ISurfaceConstraintInfo {
         const constraint = {
             //let distance = contact.distance - this.keepDistance;
             planeNormal: contact.normal.clone(),
@@ -518,13 +688,55 @@ export class PhysicsCharacterController {
         if (motionType == PhysicsMotionType.STATIC) {
             constraint.priority = 2;
         } else if (motionType == PhysicsMotionType.ANIMATED) {
-            constraint.priority = 1;
+            const bodyTransformNode = contact.bodyB.body.transformNode;
+            const bodyId = bodyTransformNode.uniqueId;
+
+            // Retrieve tracking data
+            let tracking = this._bodyPositionTracking.get(bodyId);
+
+            const currentFrameWorldMatrix = contact.bodyB.body.transformNode.getWorldMatrix();
+            const frameId = this._scene.getFrameId();
+
+            if (!tracking) {
+                // Initialize tracking
+                tracking = {
+                    prevWorldMatrix: currentFrameWorldMatrix.clone(),
+                    frameId: frameId,
+                };
+                this._bodyPositionTracking.set(bodyId, tracking);
+            } else {
+                // Only calculate velocity if this contact existed in the previous frame
+                // This avoids huge delta spikes when first making contact or after gaps
+                if (tracking.frameId + 1 === frameId) {
+                    const previousFrameWorldMatrix = tracking.prevWorldMatrix;
+
+                    const currentFrameWorldMatrixInverse = TmpVectors.Matrix[1];
+
+                    currentFrameWorldMatrix.invertToRef(currentFrameWorldMatrixInverse);
+
+                    const characterPosition = this.getPosition();
+                    // compute characterPosition in body local space at previous frame
+                    const characterLocalPosition = this._tmpVecs[21];
+                    Vector3.TransformCoordinatesToRef(characterPosition, currentFrameWorldMatrixInverse, characterLocalPosition);
+
+                    const characterWorldPosition = this._tmpVecs[22];
+                    Vector3.TransformCoordinatesToRef(characterLocalPosition, previousFrameWorldMatrix, characterWorldPosition);
+                    const playerDeltaPosition = this._tmpVecs[23];
+                    characterPosition.subtractToRef(characterWorldPosition, playerDeltaPosition);
+
+                    constraint.velocity.copyFrom(playerDeltaPosition);
+                    constraint.velocity.scaleInPlace(1 / dt);
+                    constraint.priority = 1;
+                }
+                tracking.prevWorldMatrix.copyFrom(currentFrameWorldMatrix);
+                tracking.frameId = frameId;
+            }
         }
 
         return constraint;
     }
 
-    protected _addMaxSlopePlane(maxSlopeCos: number, up: Vector3, index: number, constraints: SurfaceConstraintInfo[], allowedPenetration: number): boolean {
+    protected _addMaxSlopePlane(maxSlopeCos: number, up: Vector3, index: number, constraints: ISurfaceConstraintInfo[], allowedPenetration: number): boolean {
         const verticalComponent = constraints[index].planeNormal.dot(up);
         if (verticalComponent > 0.01 && verticalComponent < maxSlopeCos) {
             const newConstraint = {
@@ -555,7 +767,64 @@ export class PhysicsCharacterController {
         return false;
     }
 
-    protected _resolveConstraintPenetration(constraint: SurfaceConstraintInfo, penetrationRecoverySpeed: number) {
+    /**
+     * Adds an extra horizontal wall constraint when a "walkable" contact sits more than
+     * `maxStepHeight` above the character's foot along `up`. Mirrors the structure of
+     * `_addMaxSlopePlane` but gates on contact height rather than slope steepness.
+     *
+     * This makes `maxStepHeight` a strict cap on step climbing independent of the
+     * capsule's curved bottom: without this, the rounded hemisphere produces an up-tilted
+     * (walkable) contact normal for any obstacle shorter than the capsule radius, and
+     * the simplex rides over it regardless of `maxStepHeight`.
+     * @param constraints constraint list being assembled for the current manifold
+     * @param contact source manifold contact backing `constraints[index]`
+     * @param index index of the constraint in `constraints` whose contact is under test
+     * @param allowedPenetration allowed penetration distance for this contact
+     * @returns true if an extra wall constraint was appended
+     */
+    protected _addStepHeightWallPlane(constraints: ISurfaceConstraintInfo[], contact: IContact, index: number, allowedPenetration: number): boolean {
+        const verticalComponent = constraints[index].planeNormal.dot(this.up);
+        // Skip near-flat (≈1) contacts (don't demote plain ground) and near-horizontal
+        // contacts (already wall-like — the regular constraint handles them).
+        if (verticalComponent <= 0.01 || verticalComponent >= 1 - 1e-3) {
+            return false;
+        }
+        // Height of the contact point above the character's foot, projected onto `up`.
+        const contactDelta = this._tmpVecs[24];
+        contact.position.subtractToRef(this._position, contactDelta);
+        const stepHeight = contactDelta.dot(this.up) + this.footOffset;
+        if (stepHeight <= this.maxStepHeight) {
+            return false;
+        }
+        const newConstraint = {
+            planeNormal: constraints[index].planeNormal.clone(),
+            planeDistance: constraints[index].planeDistance,
+            velocity: constraints[index].velocity.clone(),
+            angularVelocity: constraints[index].angularVelocity.clone(),
+            priority: constraints[index].priority,
+            dynamicFriction: constraints[index].dynamicFriction,
+            staticFriction: constraints[index].staticFriction,
+            extraDownStaticFriction: constraints[index].extraDownStaticFriction,
+            extraUpStaticFriction: constraints[index].extraUpStaticFriction,
+        };
+        const distance = newConstraint.planeDistance;
+        const stepWallVerticalProjection = TmpVectors.Vector3[0];
+        this.up.scaleToRef(verticalComponent, stepWallVerticalProjection);
+        newConstraint.planeNormal.subtractInPlace(stepWallVerticalProjection);
+        newConstraint.planeNormal.normalize();
+        if (distance >= 0) {
+            newConstraint.planeDistance = distance * newConstraint.planeNormal.dot(constraints[index].planeNormal);
+        } else {
+            const penetrationToResolve = Math.min(0, distance + allowedPenetration);
+            newConstraint.planeDistance = penetrationToResolve / newConstraint.planeNormal.dot(constraints[index].planeNormal);
+            constraints[index].planeDistance = 0;
+            this._resolveConstraintPenetration(newConstraint, this.penetrationRecoverySpeed);
+        }
+        constraints.push(newConstraint);
+        return true;
+    }
+
+    protected _resolveConstraintPenetration(constraint: ISurfaceConstraintInfo, penetrationRecoverySpeed: number) {
         // If penetrating we add extra velocity to push the character back out
         const eps = 1e-6;
         if (constraint.planeDistance < -eps) {
@@ -564,12 +833,19 @@ export class PhysicsCharacterController {
         }
     }
 
-    protected _createConstraintsFromManifold(dt: number, timeTravelled: number): SurfaceConstraintInfo[] {
+    protected _createConstraintsFromManifold(dt: number, timeTravelled: number): ISurfaceConstraintInfo[] {
         const constraints = [];
         for (let i = 0; i < this._manifold.length; i++) {
-            const surfaceConstraint = this._createSurfaceConstraint(this._manifold[i], timeTravelled);
+            const surfaceConstraint = this._createSurfaceConstraint(dt, this._manifold[i], timeTravelled);
             constraints.push(surfaceConstraint);
-            this._addMaxSlopePlane(this.maxSlopeCosine, this.up, i, constraints, this._manifold[i].allowedPenetration);
+            const slopeDemoted = this._addMaxSlopePlane(this.maxSlopeCosine, this.up, i, constraints, this._manifold[i].allowedPenetration);
+            // Step-height filter: when the contact sits above the foot by more than
+            // `maxStepHeight`, add an extra horizontal wall constraint so the simplex
+            // cannot ride over the contact via the capsule's rounded bottom. Skip when
+            // the slope check already added a wall for the same contact.
+            if (!slopeDemoted && this.maxStepHeight > 0) {
+                this._addStepHeightWallPlane(constraints, this._manifold[i], i, this._manifold[i].allowedPenetration);
+            }
             this._resolveConstraintPenetration(surfaceConstraint, this.penetrationRecoverySpeed);
         }
         return constraints;
@@ -597,7 +873,7 @@ export class PhysicsCharacterController {
         }
     }
 
-    protected _simplexSolverSolve1d(info: SimplexSolverInfo, sci: SurfaceConstraintInfo, velocityIn: Vector3, velocityOut: Vector3) {
+    protected _simplexSolverSolve1d(info: SimplexSolverInfo, sci: ISurfaceConstraintInfo, velocityIn: Vector3, velocityOut: Vector3) {
         const eps = 1e-5;
         const groundVelocity = sci.velocity;
         const relativeVelocity = this._tmpVecs[22];
@@ -679,7 +955,7 @@ export class PhysicsCharacterController {
         velocityOut.addInPlace(groundVelocity);
     }
 
-    protected _simplexSolverSolveTest1d(sci: SurfaceConstraintInfo, velocityIn: Vector3): boolean {
+    protected _simplexSolverSolveTest1d(sci: ISurfaceConstraintInfo, velocityIn: Vector3): boolean {
         const eps = 1e-3;
         const relativeVelocity = this._tmpVecs[23];
         velocityIn.subtractToRef(sci.velocity, relativeVelocity);
@@ -689,8 +965,8 @@ export class PhysicsCharacterController {
     protected _simplexSolverSolve2d(
         info: SimplexSolverInfo,
         maxSurfaceVelocity: Vector3,
-        sci0: SurfaceConstraintInfo,
-        sci1: SurfaceConstraintInfo,
+        sci0: ISurfaceConstraintInfo,
+        sci1: ISurfaceConstraintInfo,
         velocityIn: Vector3,
         velocityOut: Vector3
     ) {
@@ -698,8 +974,8 @@ export class PhysicsCharacterController {
         const axis = sci0.planeNormal.cross(sci1.planeNormal);
         const axisLen2 = axis.lengthSquared();
 
-        let solveSequentially = false;
-        let axisVel = null;
+        let solveSequentially: boolean = false;
+        let axisVel: Vector3 | null;
 
         // eslint-disable-next-line no-constant-condition
         while (true) {
@@ -787,23 +1063,23 @@ export class PhysicsCharacterController {
     protected _simplexSolverSolve3d(
         info: SimplexSolverInfo,
         maxSurfaceVelocity: Vector3,
-        sci0: SurfaceConstraintInfo,
-        sci1: SurfaceConstraintInfo,
-        sci2: SurfaceConstraintInfo,
+        sci0: ISurfaceConstraintInfo,
+        sci1: ISurfaceConstraintInfo,
+        sci2: ISurfaceConstraintInfo,
         allowResort: boolean,
         velocityIn: Vector3,
         velocityOut: Vector3
     ) {
         const eps = 1e-5;
         //  Calculate the velocity of the point axis
-        let pointVel = null;
+        let pointVel: Vector3 | null;
         {
             const r0 = sci1.planeNormal.cross(sci2.planeNormal);
             const r1 = sci2.planeNormal.cross(sci0.planeNormal);
             const r2 = sci0.planeNormal.cross(sci1.planeNormal);
 
             const det = r0.dot(sci0.planeNormal);
-            let solveSequentially = false;
+            let solveSequentially: boolean = false;
             // eslint-disable-next-line no-constant-condition
             while (true) {
                 if (Math.abs(det) < eps || solveSequentially) {
@@ -1012,7 +1288,7 @@ export class PhysicsCharacterController {
     }
 
     protected _simplexSolverSolve(
-        constraints: SurfaceConstraintInfo[],
+        constraints: ISurfaceConstraintInfo[],
         velocity: Vector3,
         deltaTime: number,
         minDeltaTime: number,
@@ -1050,9 +1326,15 @@ export class PhysicsCharacterController {
             let minCollisionTime = remainingTime;
             for (let i = 0; i < constraints.length; i++) {
                 //  Do not search existing active planes
-                if (info.numSupportPlanes >= 1 && info.supportPlanes[0].index == i) continue;
-                if (info.numSupportPlanes >= 2 && info.supportPlanes[1].index == i) continue;
-                if (info.numSupportPlanes >= 3 && info.supportPlanes[2].index == i) continue;
+                if (info.numSupportPlanes >= 1 && info.supportPlanes[0].index == i) {
+                    continue;
+                }
+                if (info.numSupportPlanes >= 2 && info.supportPlanes[1].index == i) {
+                    continue;
+                }
+                if (info.numSupportPlanes >= 3 && info.supportPlanes[2].index == i) {
+                    continue;
+                }
                 if (output.planeInteractions[i].status != SurfaceConstraintInteractionStatus.OK) {
                     continue;
                 }
@@ -1229,13 +1511,11 @@ export class PhysicsCharacterController {
         if (startCollector != null) {
             const query /*: ShapeProximityInput*/ = [
                 this._shape._pluginData,
-                //@ts-ignore
                 startNative,
-                //@ts-ignore
                 orientation,
                 this.keepDistance + this.keepContactTolerance, // max distance
                 false, // should hit triggers
-                [BigInt(0)], // body to ignore //<todo allow for a proxy body!
+                [this._body._pluginData.hpBodyId[0]],
             ];
             hknp.HP_World_ShapeProximityWithCollector(hk.world, startCollector, query);
         }
@@ -1243,16 +1523,266 @@ export class PhysicsCharacterController {
         {
             const query /*: ShapeCastInput*/ = [
                 this._shape._pluginData,
-                //@ts-ignore
                 orientation,
-                //@ts-ignore
                 startNative,
                 [endPos.x, endPos.y, endPos.z],
                 false, // should hit triggers
-                [BigInt(0)], // body to ignore //<todo allow for proxy body
+                [this._body._pluginData.hpBodyId[0]],
             ];
             hknp.HP_World_ShapeCastWithCollector(hk.world, castCollector, query);
         }
+    }
+
+    /**
+     * Rebuild the contact manifold from a proximity query at the given position.
+     * Used by step-up to validate a candidate landing without the merging logic of `_updateManifold`,
+     * which is not suited to a zero-length cast.
+     * @param position position at which to run the proximity query
+     */
+    protected _refreshManifoldAtPosition(position: Vector3): void {
+        const hk = this._scene.getPhysicsEngine()!.getPhysicsPlugin() as HavokPlugin;
+        const hknp = hk._hknp;
+        const bodyMap = (hk as any)._bodies;
+
+        const startNative = [position.x, position.y, position.z];
+        const orientation = [this._orientation.x, this._orientation.y, this._orientation.z, this._orientation.w];
+        const query /*: ShapeProximityInput*/ = [
+            this._shape._pluginData,
+            startNative,
+            orientation,
+            this.keepDistance + this.keepContactTolerance,
+            false,
+            [this._body._pluginData.hpBodyId[0]],
+        ];
+        hknp.HP_World_ShapeProximityWithCollector(hk.world, this._startCollector, query);
+
+        this._manifold.length = 0;
+        const numHits = hknp.HP_QueryCollector_GetNumHits(this._startCollector)[1];
+        for (let i = 0; i < numHits; i++) {
+            const [distance, , contactWorld] = hknp.HP_QueryCollector_GetShapeProximityResult(this._startCollector, i)[1];
+            this._manifold.push({
+                position: Vector3.FromArray(contactWorld[3]),
+                normal: Vector3.FromArray(contactWorld[4]),
+                distance: distance,
+                fraction: 0,
+                bodyB: bodyMap.get(contactWorld[0][0])!,
+                allowedPenetration: Math.min(Math.max(this.keepDistance - distance, 0.0), this.keepDistance),
+            });
+        }
+    }
+
+    /**
+     * Search the simplex solver output for a constraint that blocks horizontal motion:
+     * touched by the solver, non-walkable along `up`, and opposing the requested horizontal direction.
+     * @param simplexOutput output of `_simplexSolverSolve`
+     * @param constraints constraint array passed to the solver
+     * @param horizDir normalized horizontal direction of intent
+     * @returns the index of the first matching constraint, or -1
+     */
+    protected _findBlockingConstraintIndex(simplexOutput: SimplexSolverOutput, constraints: ISurfaceConstraintInfo[], horizDir: Vector3): number {
+        const oppositionEps = 1e-3;
+        const ceilingThreshold = -0.5;
+        const maxSlopeCosEps = 0.1;
+        const maxSlope = Math.max(this.maxSlopeCosine, maxSlopeCosEps);
+        for (let i = 0; i < constraints.length; i++) {
+            if (!simplexOutput.planeInteractions[i].touched) {
+                continue;
+            }
+            const n = constraints[i].planeNormal;
+            const normalDotUp = n.dot(this.up);
+            if (normalDotUp >= maxSlope) {
+                continue;
+            }
+            if (normalDotUp <= ceilingThreshold) {
+                continue;
+            }
+            if (n.dot(horizDir) > -oppositionEps) {
+                continue;
+            }
+            return i;
+        }
+        return -1;
+    }
+
+    /**
+     * Iterate hits in the cast collector to find the closest one.
+     * @returns object with fraction, normal, body and index of the closest hit; null if there were no hits
+     */
+    protected _getClosestCastHit(): { fraction: number; normal: Vector3; body: { body: PhysicsBody; index: number } | null } | null {
+        const hk = this._scene.getPhysicsEngine()!.getPhysicsPlugin() as HavokPlugin;
+        const hknp = hk._hknp;
+        const bodyMap = (hk as any)._bodies;
+        const numHits = hknp.HP_QueryCollector_GetNumHits(this._castCollector)[1];
+        if (numHits <= 0) {
+            return null;
+        }
+        let bestFrac = Number.POSITIVE_INFINITY;
+        const bestNormal = TmpVectors.Vector3[0];
+        let hasBestNormal = false;
+        let bestBody: { body: PhysicsBody; index: number } | null = null;
+        for (let i = 0; i < numHits; i++) {
+            const [frac, , hitWorld] = hknp.HP_QueryCollector_GetShapeCastResult(this._castCollector, i)[1];
+            if (frac < bestFrac) {
+                bestFrac = frac;
+                Vector3.FromArrayToRef(hitWorld[4], 0, bestNormal);
+                hasBestNormal = true;
+                bestBody = bodyMap.get(hitWorld[0][0]) ?? null;
+            }
+        }
+        if (!hasBestNormal) {
+            return null;
+        }
+        return { fraction: bestFrac, normal: bestNormal.clone(), body: bestBody };
+    }
+
+    /**
+     * Attempt a step-up sweep when the character is blocked by a vertical-ish obstacle.
+     * Runs three shape casts (up, forward, down) and, if a valid walkable landing is found,
+     * commits a new position, refreshes the manifold and updates `_lastDisplacement`.
+     *
+     * Caller responsibilities on success:
+     * - subtract the returned time from `remainingTime`
+     * - skip `_resolveContacts`, the recast block and the position update for the iteration
+     *   (the step is a teleport, not a contact-resolution motion)
+     *
+     * @param remainingTime time budget left in the current `_integrateManifolds` iteration
+     * @param inputVelocity character velocity at the start of the integration call
+     * @param simplexOutput output of the iteration's simplex solve
+     * @param constraints constraint array passed to the solver
+     * @returns time consumed by the step on success, -1 on failure (no state mutated)
+     */
+    protected _tryStepUp(remainingTime: number, inputVelocity: Vector3, simplexOutput: SimplexSolverOutput, constraints: ISurfaceConstraintInfo[]): number {
+        const eps = 1e-4;
+        const stepHeight = this.maxStepHeight;
+        if (stepHeight <= 0 || remainingTime <= 0) {
+            return -1;
+        }
+
+        // 1. Intended horizontal displacement (assumes `up` is unit-length)
+        const upUnit = this.up;
+        const upDotVel = inputVelocity.dot(upUnit);
+        const horizVel = this._tmpVecs[28];
+        upUnit.scaleToRef(upDotVel, this._tmpVecs[29]);
+        inputVelocity.subtractToRef(this._tmpVecs[29], horizVel);
+        const horizVelLenSqr = horizVel.lengthSquared();
+        if (horizVelLenSqr < eps * eps) {
+            return -1;
+        }
+        const horizVelLen = Math.sqrt(horizVelLenSqr);
+        const horizDir = this._tmpVecs[30];
+        horizVel.scaleToRef(1 / horizVelLen, horizDir);
+        const horizDist = horizVelLen * remainingTime;
+        if (horizDist <= eps) {
+            return -1;
+        }
+
+        // 2. Solver must have hit a blocking, non-walkable, opposing constraint
+        if (this._findBlockingConstraintIndex(simplexOutput, constraints, horizDir) < 0) {
+            return -1;
+        }
+
+        // 3. Up-cast: find available head-room up to stepHeight
+        const upEnd = this._tmpVecs[31];
+        upUnit.scaleToRef(stepHeight, upEnd);
+        upEnd.addInPlace(this._position);
+        this._castWithCollectors(this._position, upEnd, this._castCollector);
+        const upHit = this._getClosestCastHit();
+        let stepClear = stepHeight;
+        if (upHit != null) {
+            if (upHit.body && upHit.body.body.getMotionType(upHit.body.index) === PhysicsMotionType.DYNAMIC) {
+                return -1;
+            }
+            stepClear = Math.max(0, upHit.fraction * stepHeight - this.keepDistance);
+        }
+        if (stepClear <= eps) {
+            return -1;
+        }
+
+        // 4. Forward-cast: sweep from the elevated position by the requested horizontal distance
+        const elevated = upUnit.scale(stepClear);
+        elevated.addInPlace(this._position);
+        const fwdEnd = horizDir.scale(horizDist);
+        fwdEnd.addInPlace(elevated);
+        this._castWithCollectors(elevated, fwdEnd, this._castCollector);
+        let fwdFrac = 1.0;
+        const fwdHit = this._getClosestCastHit();
+        if (fwdHit != null) {
+            if (fwdHit.body && fwdHit.body.body.getMotionType(fwdHit.body.index) === PhysicsMotionType.DYNAMIC) {
+                return -1;
+            }
+            fwdFrac = fwdHit.fraction;
+        }
+        // Backoff by keepDistance along horizDir
+        const fwdFracAdjusted = Math.max(0, Math.min(1, fwdFrac - this.keepDistance / horizDist));
+        if (fwdFracAdjusted <= eps) {
+            return -1;
+        }
+        const fwdEndAdjusted = horizDir.scale(horizDist * fwdFracAdjusted);
+        fwdEndAdjusted.addInPlace(elevated);
+
+        // 5. Down-cast: drop from forward position to find walkable landing
+        const downDist = stepClear + 2 * this.keepDistance;
+        const downEnd = upUnit.scale(-downDist);
+        downEnd.addInPlace(fwdEndAdjusted);
+        this._castWithCollectors(fwdEndAdjusted, downEnd, this._castCollector);
+        const downHit = this._getClosestCastHit();
+        if (downHit == null) {
+            // No ground found within reach: stepping into the void (e.g., over a fence). Reject.
+            return -1;
+        }
+        if (downHit.body == null) {
+            return -1;
+        }
+        const landingMotion = downHit.body.body.getMotionType(downHit.body.index);
+        if (landingMotion === PhysicsMotionType.DYNAMIC) {
+            return -1;
+        }
+        const maxSlopeCosEps = 0.1;
+        const landingNormalDotUp = downHit.normal.dot(upUnit);
+        if (landingNormalDotUp < Math.max(this.maxSlopeCosine, maxSlopeCosEps)) {
+            return -1;
+        }
+
+        // Landing position = downStart - upUnit * (downFrac * downDist - keepDistance)
+        const landingDrop = downHit.fraction * downDist - this.keepDistance;
+        const landingPos = TmpVectors.Vector3[0];
+        upUnit.scaleToRef(-landingDrop, landingPos);
+        landingPos.addInPlace(fwdEndAdjusted);
+
+        // Thin-wall guard: landing must be measurably higher than where we started.
+        const landingDelta = TmpVectors.Vector3[1];
+        landingPos.subtractToRef(this._position, landingDelta);
+        const heightDelta = landingDelta.dot(upUnit);
+        if (heightDelta < eps) {
+            return -1;
+        }
+
+        // 6. Snapshot manifold, refresh at landing, validate no unacceptable penetration
+        const savedManifold = this._stepUpSavedManifold;
+        savedManifold.length = this._manifold.length;
+        for (let i = 0; i < this._manifold.length; i++) {
+            savedManifold[i] = this._manifold[i];
+        }
+        this._refreshManifoldAtPosition(landingPos);
+        const maxSlope = Math.max(this.maxSlopeCosine, maxSlopeCosEps);
+        for (let i = 0; i < this._manifold.length; i++) {
+            const c = this._manifold[i];
+            if (c.normal.dot(upUnit) < maxSlope && c.distance < -this.keepDistance) {
+                // Penetrating a non-walkable surface at landing — reject and restore manifold
+                this._manifold.length = savedManifold.length;
+                for (let j = 0; j < savedManifold.length; j++) {
+                    this._manifold[j] = savedManifold[j];
+                }
+                return -1;
+            }
+        }
+
+        // 7. Commit
+        const displacement = landingPos.subtract(this._position);
+        this._lastDisplacement.copyFrom(displacement);
+        this._position.copyFrom(landingPos);
+
+        return remainingTime * fwdFracAdjusted;
     }
 
     protected _resolveContacts(deltaTime: number, gravity: Vector3) {
@@ -1272,8 +1802,8 @@ export class PhysicsCharacterController {
             // Calculate and apply impulse on contacted body
             {
                 //<todo input/output for callbacks
-                let inputObjectMassInv = 0;
-                let inputObjectImpulse = 0;
+                let inputObjectMassInv: number;
+                let inputObjectImpulse: number;
                 let outputObjectImpulse = Vector3.Zero();
                 const outputImpulsePosition = contact.position;
 
@@ -1314,9 +1844,6 @@ export class PhysicsCharacterController {
                         inputObjectImpulse = maxPushImpulse;
                     }
                     outputObjectImpulse = contact.normal.scale(inputObjectImpulse);
-                } else {
-                    inputObjectImpulse = 0;
-                    inputObjectMassInv = this._getInvMass(bodyB);
                 }
 
                 // Add gravity
@@ -1336,6 +1863,14 @@ export class PhysicsCharacterController {
 
                 //<todo Fire callback to allow user to change impulse + use the info / play sounds
 
+                const triggerCollisionInfo: ICharacterControllerCollisionEvent = {
+                    collider: bodyB.body,
+                    colliderIndex: bodyB.index,
+                    impulse: outputObjectImpulse,
+                    impulsePosition: outputImpulsePosition,
+                };
+                this.onTriggerCollisionObservable.notifyObservers(triggerCollisionInfo);
+
                 bodyB.body.applyImpulse(outputObjectImpulse, outputImpulsePosition, bodyB.index);
             }
         }
@@ -1352,9 +1887,9 @@ export class PhysicsCharacterController {
         const ir = invOrientation.getRowToRef(0, TmpVectors.Vector4[0]);
         it.setRowFromFloats(0, mp.inertia.x * ir.x, mp.inertia.x * ir.y, mp.inertia.x * ir.z, 0);
         invOrientation.getRowToRef(1, ir);
-        it.setRowFromFloats(0, mp.inertia.y * ir.x, mp.inertia.y * ir.y, mp.inertia.y * ir.z, 0);
+        it.setRowFromFloats(1, mp.inertia.y * ir.x, mp.inertia.y * ir.y, mp.inertia.y * ir.z, 0);
         invOrientation.getRowToRef(2, ir);
-        it.setRowFromFloats(0, mp.inertia.z * ir.x, mp.inertia.z * ir.y, mp.inertia.z * ir.z, 0);
+        it.setRowFromFloats(2, mp.inertia.z * ir.x, mp.inertia.z * ir.y, mp.inertia.z * ir.z, 0);
         invOrientation.multiplyToRef(it, this._tmpMatrix);
         return this._tmpMatrix;
     }
@@ -1368,49 +1903,16 @@ export class PhysicsCharacterController {
         return 1 / body.body.getMassProperties(body.index).mass!;
     }
 
-    /**
-     * Update internal state. Must be called once per frame
-     * @param deltaTime frame delta time in seconds. When using scene.deltaTime divide by 1000.0
-     * @param surfaceInfo surface information returned by checkSupport
-     * @param gravity gravity applied to the character. Can be different that world gravity
-     */
-    public integrate(deltaTime: number, surfaceInfo: CharacterSurfaceInfo, gravity: Vector3) {
+    protected _integrateManifolds(deltaTime: number, gravity: Vector3): void {
         const hk = this._scene.getPhysicsEngine()!.getPhysicsPlugin() as HavokPlugin;
-
-        const invDeltaTime = 1 / deltaTime;
-        let remainingTime = deltaTime;
-        let newVelocity = Vector3.Zero();
-
-        // If the difference between the cast displacement and the simplex solver output position is less than this
-        // value (per component), do not do a second cast to check if it's possible to reach the output position.
-        const displacementEps = 1e-4;
         const epsSqrd = 1e-8;
 
-        // Choose the first cast direction.  If velocity hasn't changed from the previous integrate, guess that the
-        // displacement will be the same as last integrate, scaled by relative step length.  Otherwise, guess based
-        // on current velocity.
-        {
-            const tolerance = displacementEps * invDeltaTime;
-            if (this._velocity.equalsWithEpsilon(this._lastVelocity, tolerance)) {
-                this._lastDisplacement.scaleInPlace(remainingTime * this._lastInvDeltaTime);
-            } else {
-                const displacementVelocity = this._velocity;
-                if (surfaceInfo.supportedState == CharacterSupportedState.SUPPORTED) {
-                    const relativeVelocity = this._tmpVecs[28];
-                    this._velocity.subtractToRef(surfaceInfo.averageSurfaceVelocity, relativeVelocity);
-                    const normalDotVelocity = surfaceInfo.averageSurfaceNormal.dot(relativeVelocity);
-                    if (normalDotVelocity < 0) {
-                        relativeVelocity.subtractInPlace(surfaceInfo.averageSurfaceNormal.scale(normalDotVelocity));
-                        displacementVelocity.copyFrom(relativeVelocity);
-                        displacementVelocity.addInPlace(surfaceInfo.averageSurfaceVelocity);
-                    }
-                }
-                this._lastDisplacement.copyFrom(displacementVelocity);
-                this._lastDisplacement.scaleInPlace(remainingTime);
-            }
-            this._lastVelocity.copyFrom(this._velocity);
-            this._lastInvDeltaTime = invDeltaTime;
-        }
+        let newVelocity = Vector3.Zero();
+        let remainingTime = deltaTime;
+        // Snapshot of the input velocity, used to preserve user intent if a step-up succeeds
+        // and the loop exits without running another full solver pass.
+        const inputVelocity = this._velocity;
+        let didStepUp = false;
 
         // Make sure that contact with bodies that have been removed since the call to checkSupport() are removed from the
         // manifold
@@ -1430,6 +1932,21 @@ export class PhysicsCharacterController {
             const solverDeltaTime = solveResults.deltaTime;
             newVelocity = solveResults.velocity;
 
+            // Attempt step-up at most once per integrate() call when blocked by a vertical-ish obstacle.
+            if (!didStepUp && this.maxStepHeight > 0) {
+                const timeConsumed = this._tryStepUp(remainingTime, inputVelocity, solveResults, constraints);
+                if (timeConsumed >= 0) {
+                    remainingTime -= timeConsumed;
+                    // Preserve original input velocity so the final `_velocity` reflects user intent
+                    // even if the loop exits without another solver pass.
+                    newVelocity = inputVelocity;
+                    didStepUp = true;
+                    // Skip the normal contact resolution / recast / integrate-position block:
+                    // step-up is a teleport that already updated position, manifold and lastDisplacement.
+                    continue;
+                }
+            }
+
             this._resolveContacts(deltaTime, gravity);
 
             let newContactIndex = -1;
@@ -1438,7 +1955,7 @@ export class PhysicsCharacterController {
             // If castCollector had hits on different bodies (so we're not sure if some non-closest body could be in our way) OR
             // the simplex has given an output direction different from the cast guess
             // we re-cast to check we can move there. There is no need to get the start points again.
-            if (updateResult != 0 || (newDisplacement.lengthSquared() > epsSqrd && !this._lastDisplacement.equalsWithEpsilon(newDisplacement, displacementEps))) {
+            if (updateResult != 0 || (newDisplacement.lengthSquared() > epsSqrd && !this._lastDisplacement.equalsWithEpsilon(newDisplacement, this._displacementEps))) {
                 this._castWithCollectors(this._position, this._position.add(newDisplacement), this._castCollector, this._startCollector);
                 const hknp = hk._hknp;
                 const numCastHits = hknp.HP_QueryCollector_GetNumHits(this._castCollector)[1];
@@ -1448,7 +1965,7 @@ export class PhysicsCharacterController {
                     for (let i = 0; i < numCastHits; i++) {
                         // eslint-disable-next-line @typescript-eslint/no-unused-vars
                         const [fraction, _hitLocal, hitWorld] = hknp.HP_QueryCollector_GetShapeCastResult(this._castCollector, i)[1];
-                        const newContact = contactFromCast(hk, hitWorld, newDisplacement, fraction, this.keepDistance);
+                        const newContact = ContactFromCast(hk, hitWorld, newDisplacement, fraction, this.keepDistance);
                         if (this._findContact(newContact, this._manifold, 0.1) == -1) {
                             //<todo fireContactAdded
                             newContactIndex = this._manifold.length;
@@ -1480,6 +1997,66 @@ export class PhysicsCharacterController {
         }
 
         this._velocity.copyFrom(newVelocity);
+        this._transformNode.position.copyFrom(this._position);
+    }
+
+    /**
+     * Move the character with collisions
+     * @param displacement defines the requested displacement vector
+     */
+    public moveWithCollisions(displacement: Vector3): void {
+        if (this._scene.deltaTime == undefined) {
+            return;
+        }
+        const deltaTime = this._scene.deltaTime / 1000.0;
+        const invDeltaTime = 1 / deltaTime;
+
+        displacement.scaleToRef(1 / deltaTime, this._velocity);
+        this._lastDisplacement.copyFrom(displacement);
+
+        this._lastVelocity.copyFrom(this._velocity);
+        this._lastInvDeltaTime = invDeltaTime;
+
+        this._integrateManifolds(deltaTime, Vector3.ZeroReadOnly);
+    }
+
+    /**
+     * Update internal state. Must be called once per frame
+     * @param deltaTime frame delta time in seconds. When using scene.deltaTime divide by 1000.0
+     * @param surfaceInfo surface information returned by checkSupport
+     * @param gravity gravity applied to the character. Can be different that world gravity
+     */
+    public integrate(deltaTime: number, surfaceInfo: CharacterSurfaceInfo, gravity: Vector3) {
+        const invDeltaTime = 1 / deltaTime;
+        const remainingTime = deltaTime;
+
+        // Choose the first cast direction.  If velocity hasn't changed from the previous integrate, guess that the
+        // displacement will be the same as last integrate, scaled by relative step length.  Otherwise, guess based
+        // on current velocity.
+        {
+            const tolerance = this._displacementEps * invDeltaTime;
+            if (this._velocity.equalsWithEpsilon(this._lastVelocity, tolerance)) {
+                this._lastDisplacement.scaleInPlace(remainingTime * this._lastInvDeltaTime);
+            } else {
+                const displacementVelocity = this._velocity;
+                if (surfaceInfo.supportedState == CharacterSupportedState.SUPPORTED) {
+                    const relativeVelocity = this._tmpVecs[28];
+                    this._velocity.subtractToRef(surfaceInfo.averageSurfaceVelocity, relativeVelocity);
+                    const normalDotVelocity = surfaceInfo.averageSurfaceNormal.dot(relativeVelocity);
+                    if (normalDotVelocity < 0) {
+                        relativeVelocity.subtractInPlace(surfaceInfo.averageSurfaceNormal.scale(normalDotVelocity));
+                        displacementVelocity.copyFrom(relativeVelocity);
+                        displacementVelocity.addInPlace(surfaceInfo.averageSurfaceVelocity);
+                    }
+                }
+                this._lastDisplacement.copyFrom(displacementVelocity);
+                this._lastDisplacement.scaleInPlace(remainingTime);
+            }
+            this._lastVelocity.copyFrom(this._velocity);
+            this._lastInvDeltaTime = invDeltaTime;
+        }
+
+        this._integrateManifolds(deltaTime, gravity);
     }
 
     /**

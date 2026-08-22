@@ -1,15 +1,14 @@
 import { Curve3 } from "../Maths/math.path";
-import { VertexBuffer } from "../Buffers/buffer";
-import { TmpVectors, Vector3 } from "../Maths/math.vector";
-import type { AbstractMesh } from "../Meshes/abstractMesh";
-import type { IFontData } from "../Meshes/Builders/textBuilder";
-import { CreateTextShapePaths } from "../Meshes/Builders/textBuilder";
-import type { FloatArray, IndicesArray } from "../types";
-import type { GreasedLinePoints, GreasedLinePointsOptions } from "../Meshes/GreasedLine/greasedLineBaseMesh";
-import type { Color3 } from "../Maths/math.color";
+import { VertexBuffer } from "../Buffers/buffer.pure";
+import { TmpVectors, Vector3 } from "../Maths/math.vector.pure";
+import { type AbstractMesh } from "../Meshes/abstractMesh";
+import { type IFontData, CreateTextShapePaths } from "../Meshes/Builders/textBuilder";
+import { type FloatArray, type IndicesArray } from "../types";
+import { type GreasedLinePoints, type GreasedLinePointsOptions } from "../Meshes/GreasedLine/greasedLineBaseMesh";
+import { type Color3 } from "../Maths/math.color";
 import { RawTexture } from "../Materials/Textures/rawTexture";
-import type { Scene } from "../scene";
-import { Engine } from "../Engines/engine";
+import { type Scene } from "../scene";
+import { Engine } from "../Engines/engine.pure";
 import { GreasedLineMaterialDefaults } from "../Materials/GreasedLine/greasedLineMaterialDefaults";
 
 /**
@@ -233,7 +232,7 @@ export class GreasedLineTools {
     public static GetPointsCountInfo(points: number[][]): { total: number; counts: number[] } {
         const counts = new Array(points.length);
         let total = 0;
-        for (let n = points.length; n--; ) {
+        for (let n = points.length; n--;) {
             counts[n] = points[n].length / 3;
             total += counts[n];
         }
@@ -268,12 +267,13 @@ export class GreasedLineTools {
     }
 
     /**
-     * Gets the the length from the beginning to each point of the line as array.
+     * Gets the length from the beginning to each point of the line as array.
      * @param data array of line points
+     * @param buf optional pre-allocated buffer to reduce memory pressure, should be at least `data.length * 4 / 3` bytes
      * @returns length array of the line
      */
-    public static GetLineLengthArray(data: number[]): Float32Array {
-        const out = new Float32Array(data.length / 3);
+    public static GetLineLengthArray(data: number[], buf?: ArrayBuffer): Float32Array {
+        const out = buf ? new Float32Array(buf, 0, data.length / 3) : new Float32Array(data.length / 3);
         let length = 0;
         for (let index = 0, pointsLength = data.length / 3 - 1; index < pointsLength; index++) {
             let x = data[index * 3 + 0];
@@ -414,7 +414,7 @@ export class GreasedLineTools {
         const s = (lengthVisibilityRatio - sumSegmentLengths) / lineSegments[segmentIndex].length;
 
         lineSegments[segmentIndex].point2.subtractToRef(lineSegments[segmentIndex].point1, TmpVectors.Vector3[0]);
-        TmpVectors.Vector3[1] = TmpVectors.Vector3[0].multiplyByFloats(s, s, s);
+        TmpVectors.Vector3[0].scaleToRef(s, TmpVectors.Vector3[1]);
         if (!localSpace) {
             TmpVectors.Vector3[1].addInPlace(lineSegments[segmentIndex].point1);
         }
@@ -563,6 +563,11 @@ export class GreasedLineTools {
             const colorsArray = new Uint8Array(4);
             GreasedLineMaterialDefaults.EmptyColorsTexture = new RawTexture(colorsArray, 1, 1, Engine.TEXTUREFORMAT_RGBA, scene, false, false, RawTexture.NEAREST_NEAREST);
             GreasedLineMaterialDefaults.EmptyColorsTexture.name = "grlEmptyColorsTexture";
+            // Clear the static reference when the texture is disposed (e.g. by scene.dispose())
+            // so that PrepareEmptyColorsTexture will create a fresh one for the next scene.
+            GreasedLineMaterialDefaults.EmptyColorsTexture.onDisposeObservable.addOnce(() => {
+                GreasedLineMaterialDefaults.EmptyColorsTexture = null;
+            });
         }
 
         return GreasedLineMaterialDefaults.EmptyColorsTexture;

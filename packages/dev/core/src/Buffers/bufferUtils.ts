@@ -1,6 +1,7 @@
 import { Constants } from "../Engines/constants";
 import { Logger } from "../Misc/logger";
-import type { DataArray, FloatArray, IndicesArray, TypedArray, TypedArrayConstructor } from "../types";
+import { FromHalfFloat, ToHalfFloat } from "../Misc/halfFloat";
+import { type DataArray, type FloatArray, type IndicesArray, type TypedArray, type TypedArrayConstructor } from "../types";
 
 /**
  * Union of TypedArrays that can be used for vertex data.
@@ -36,6 +37,9 @@ function GetFloatValue(dataView: DataView, type: number, byteOffset: number, nor
                 value = value / 65535;
             }
             return value;
+        }
+        case Constants.HALF_FLOAT: {
+            return FromHalfFloat(dataView.getUint16(byteOffset, true));
         }
         case Constants.INT: {
             return dataView.getInt32(byteOffset, true);
@@ -82,6 +86,10 @@ function SetFloatValue(dataView: DataView, type: number, byteOffset: number, nor
             dataView.setUint16(byteOffset, value, true);
             break;
         }
+        case Constants.HALF_FLOAT: {
+            dataView.setUint16(byteOffset, ToHalfFloat(value), true);
+            break;
+        }
         case Constants.INT: {
             dataView.setInt32(byteOffset, value, true);
             break;
@@ -112,6 +120,7 @@ export function GetTypeByteLength(type: number): number {
             return 1;
         case Constants.SHORT:
         case Constants.UNSIGNED_SHORT:
+        case Constants.HALF_FLOAT:
             return 2;
         case Constants.INT:
         case Constants.UNSIGNED_INT:
@@ -136,6 +145,8 @@ export function GetTypedArrayConstructor(componentType: number): TypedArrayConst
         case Constants.SHORT:
             return Int16Array;
         case Constants.UNSIGNED_SHORT:
+            return Uint16Array;
+        case Constants.HALF_FLOAT:
             return Uint16Array;
         case Constants.INT:
             return Int32Array;
@@ -250,9 +261,7 @@ export function GetFloatData(
         if (data instanceof Array) {
             const offset = byteOffset / 4;
             return data.slice(offset, offset + count);
-        } else if (data instanceof ArrayBuffer) {
-            return new Float32Array(data, byteOffset, count);
-        } else {
+        } else if (ArrayBuffer.isView(data)) {
             const offset = data.byteOffset + byteOffset;
             if ((offset & 3) !== 0) {
                 Logger.Warn("Float array must be aligned to 4-bytes border");
@@ -264,6 +273,8 @@ export function GetFloatData(
             } else {
                 return new Float32Array(data.buffer, offset, count);
             }
+        } else {
+            return new Float32Array(data, byteOffset, count);
         }
     }
 
@@ -282,7 +293,6 @@ export function GetFloatData(
  * @param type the component type
  * @param byteOffset the byte offset of the data
  * @param byteStride the byte stride of the data
- * @param normalized whether the data is normalized
  * @param totalVertices number of vertices in the buffer to take into account
  * @param forceCopy defines a boolean indicating that the returned array must be cloned upon returning it
  * @returns a typed array containing vertex data
@@ -293,7 +303,6 @@ export function GetTypedArrayData(
     type: number,
     byteOffset: number,
     byteStride: number,
-    normalized: boolean,
     totalVertices: number,
     forceCopy?: boolean
 ): VertexDataTypedArray {
@@ -320,7 +329,7 @@ export function GetTypedArrayData(
         }
         if (stride !== size) {
             const copy = new constructor(count);
-            EnumerateFloatValues(data, byteOffset, byteStride, size, type, count, normalized, (values, index) => {
+            EnumerateFloatValues(data, byteOffset, byteStride, size, type, count, false, (values, index) => {
                 for (let i = 0; i < size; i++) {
                     copy[index + i] = values[i];
                 }
@@ -332,14 +341,14 @@ export function GetTypedArrayData(
     }
 
     // Handle ArrayBuffer and ArrayBufferView
-    let buffer: ArrayBuffer;
+    let buffer: ArrayBufferLike;
     let adjustedByteOffset = byteOffset;
 
-    if (data instanceof ArrayBuffer) {
-        buffer = data;
-    } else {
+    if (ArrayBuffer.isView(data)) {
         buffer = data.buffer;
         adjustedByteOffset += data.byteOffset;
+    } else {
+        buffer = data;
     }
 
     const lastByteOffset = adjustedByteOffset + (totalVertices - 1) * byteStride + size * typeByteLength;
@@ -353,11 +362,12 @@ export function GetTypedArrayData(
     }
     if (byteStride !== tightlyPackedByteStride) {
         const copy = new constructor(count);
-        EnumerateFloatValues(buffer, adjustedByteOffset, byteStride, size, type, count, normalized, (values, index) => {
-            for (let i = 0; i < size; i++) {
-                copy[index + i] = values[i];
-            }
-        });
+        const src = new Uint8Array(buffer, adjustedByteOffset);
+        const dst = new Uint8Array(copy.buffer);
+        const rowBytes = size * typeByteLength;
+        for (let v = 0, s = 0, d = 0; v < totalVertices; v++, s += byteStride, d += rowBytes) {
+            dst.set(src.subarray(s, s + rowBytes), d);
+        }
         return copy;
     }
 
@@ -413,10 +423,7 @@ export function CopyFloatData(
     if (input instanceof Array) {
         const offset = byteOffset / 4;
         output.set(input, offset);
-    } else if (input instanceof ArrayBuffer) {
-        const floatData = new Float32Array(input, byteOffset, count);
-        output.set(floatData);
-    } else {
+    } else if (ArrayBuffer.isView(input)) {
         const offset = input.byteOffset + byteOffset;
         if ((offset & 3) !== 0) {
             Logger.Warn("Float array must be aligned to 4-bytes border");
@@ -425,6 +432,9 @@ export function CopyFloatData(
         }
 
         const floatData = new Float32Array(input.buffer, offset, count);
+        output.set(floatData);
+    } else {
+        const floatData = new Float32Array(input, byteOffset, count);
         output.set(floatData);
     }
 }
@@ -469,4 +479,24 @@ export function CreateAlignedTypedArray<T extends TypedArray>(type: TypedArrayCo
     const backingBuffer = new ArrayBuffer(byteSize);
 
     return new type(backingBuffer, 0, elementCount);
+}
+
+/**
+ * Gets a BufferSource from an ArrayBufferView, ensuring that the returned ArrayBuffer is not a SharedArrayBuffer.
+ * If the input view's buffer is a SharedArrayBuffer, a new ArrayBuffer is created and the data is copied over.
+ * @param view The input ArrayBufferView
+ * @returns An ArrayBuffer containing the data from the view
+ */
+export function GetBlobBufferSource(view: ArrayBufferView): BufferSource {
+    const buffer = view.buffer;
+    if (buffer instanceof ArrayBuffer) {
+        // Safely cast here because we know bytes is not a SharedArrayBuffer
+        return view as ArrayBufferView<ArrayBuffer>;
+    }
+
+    // We are dealing with a SharedArrayBuffer, so we need to create a new ArrayBuffer and copy the data over
+    const unsharedBuffer = new ArrayBuffer(view.byteLength);
+    const copyView = new Uint8Array(unsharedBuffer);
+    copyView.set(new Uint8Array(buffer, view.byteOffset, view.byteLength));
+    return unsharedBuffer;
 }

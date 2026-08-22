@@ -1,12 +1,12 @@
-// eslint-disable-next-line import/no-internal-modules
-import type { Nullable, AbstractEngine, EffectWrapperCreationOptions } from "core/index";
-import { EffectWrapper } from "../Materials/effectRenderer";
-import type { Camera } from "core/Cameras/camera";
-import { Engine } from "../Engines/engine";
+import { type Nullable, type AbstractEngine, type EffectWrapperCreationOptions } from "core/index";
+import { EffectWrapper } from "../Materials/effectRenderer.pure";
+import { type Camera } from "core/Cameras/camera";
+import { EngineStore } from "../Engines/engineStore";
 
 /**
  * Options used to create a ThinCircleOfConfusionPostProcess.
  */
+// eslint-disable-next-line @typescript-eslint/naming-convention
 export interface ThinCircleOfConfusionPostProcessOptions extends EffectWrapperCreationOptions {
     /**
      * If the (view) depth is normalized (0.0 to 1.0 from near to far) or not (0 to camera max distance)
@@ -57,7 +57,7 @@ export class ThinCircleOfConfusionPostProcess extends EffectWrapper {
         super({
             ...options,
             name,
-            engine: engine || Engine.LastCreatedEngine!,
+            engine: engine || EngineStore.LastCreatedEngine!,
             useShaderStore: true,
             useAsPostProcess: true,
             fragmentShader: ThinCircleOfConfusionPostProcess.FragmentUrl,

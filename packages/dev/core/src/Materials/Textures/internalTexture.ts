@@ -1,12 +1,12 @@
 import { Observable } from "../../Misc/observable";
-import type { ImageSource, Nullable, int } from "../../types";
-import type { ICanvas, ICanvasRenderingContext } from "../../Engines/ICanvas";
-import type { HardwareTextureWrapper } from "./hardwareTextureWrapper";
+import { type ImageSource, type Nullable, type int } from "../../types";
+import { type ICanvas, type ICanvasRenderingContext } from "../../Engines/ICanvas";
+import { type IHardwareTextureWrapper } from "./hardwareTextureWrapper";
 import { TextureSampler } from "./textureSampler";
 
-import type { AbstractEngine } from "../../Engines/abstractEngine";
-import type { BaseTexture } from "../../Materials/Textures/baseTexture";
-import type { SphericalPolynomial } from "../../Maths/sphericalPolynomial";
+import { type AbstractEngine } from "../../Engines/abstractEngine";
+import { type BaseTexture } from "../../Materials/Textures/baseTexture";
+import { type SphericalPolynomial } from "../../Maths/sphericalPolynomial";
 
 /**
  * Defines the source of the internal texture
@@ -72,6 +72,16 @@ export const enum InternalTextureSource {
      * Texture content is a depth texture
      */
     Depth,
+    /**
+     * Texture wraps an externally created graphics resource (WebGL handle, GPUTexture,
+     * native handle, etc.) supplied via wrap{WebGL,Native,WebGPU}Texture. On dispose,
+     * the wrapped resource is released along with the InternalTexture just like any
+     * other source. Consumers can repoint the wrapper at a fresh external handle
+     * (e.g., after context-loss / device-loss restore) via
+     * updateWrapped{WebGL,Native,WebGPU}Texture without losing references held by
+     * materials, render-target wrappers, particle systems, etc.
+     */
+    External,
 }
 
 /**
@@ -109,16 +119,25 @@ export class InternalTexture extends TextureSampler {
      * Gets a boolean indicating if the texture needs mipmaps generation
      */
     public generateMipMaps: boolean = false;
+
+    protected override _useMipMaps: Nullable<boolean> = null;
     /**
-     * Gets a boolean indicating if the texture uses mipmaps
-     * TODO implements useMipMaps as a separate setting from generateMipMaps
+     * Indicates to use the mip maps (if available on the texture).
+     * Thanks to this flag, you can instruct the sampler to not sample the mipmaps even if they exist (and if the sampling mode is set to a value that normally samples the mipmaps!)
+     * If useMipMaps is null, the value of generateMipMaps is returned by the getter (for backward compatibility)
      */
     public override get useMipMaps() {
-        return this.generateMipMaps;
+        return this._useMipMaps === null ? this.generateMipMaps : this._useMipMaps;
     }
-    public override set useMipMaps(value: boolean) {
-        this.generateMipMaps = value;
+    public override set useMipMaps(value: Nullable<boolean>) {
+        this._useMipMaps = value;
     }
+    /**
+     * Gets the number of mip levels for this texture.
+     * Note: This property has the correct value only if the texture was created through
+     * `createRawTexture` or `createRawTexture2DArray`.
+     */
+    public mipLevelCount: number = 1;
     /**
      * Gets the number of samples used by the texture (WebGL2+ only)
      */
@@ -244,7 +263,7 @@ export class InternalTexture extends TextureSampler {
     public _irradianceTexture: Nullable<BaseTexture> = null;
 
     /** @internal */
-    public _hardwareTexture: Nullable<HardwareTextureWrapper> = null;
+    public _hardwareTexture: Nullable<IHardwareTextureWrapper> = null;
 
     /** @internal */
     public _maxLodLevel: Nullable<number> = null;
@@ -355,6 +374,7 @@ export class InternalTexture extends TextureSampler {
                 this.isReady = data.isReady;
             };
             if (data.isAsync) {
+                // eslint-disable-next-line @typescript-eslint/no-floating-promises, github/no-then
                 (data.proxy as Promise<InternalTexture>).then(swapAndSetIsReady);
             } else {
                 swapAndSetIsReady(data.proxy as InternalTexture);
@@ -404,9 +424,19 @@ export class InternalTexture extends TextureSampler {
                     this._compression,
                     this.type,
                     this._creationFlags,
-                    this._useSRGBBuffer
+                    this._useSRGBBuffer,
+                    this.mipLevelCount
                 );
                 proxy._swapAndDie(this, false);
+
+                if (this._bufferViewArray) {
+                    for (let mipLevel = 0; mipLevel < this._bufferViewArray.length; mipLevel++) {
+                        const mipData = this._bufferViewArray[mipLevel];
+                        if (mipData) {
+                            this._engine.updateRawTexture(this, mipData, this.format, this.invertY, this._compression, this.type, this._useSRGBBuffer, mipLevel);
+                        }
+                    }
+                }
 
                 this.isReady = true;
                 break;
@@ -440,9 +470,20 @@ export class InternalTexture extends TextureSampler {
                     this.invertY,
                     this.samplingMode,
                     this._compression,
-                    this.type
+                    this.type,
+                    this._creationFlags,
+                    this.mipLevelCount
                 );
                 proxy._swapAndDie(this, false);
+
+                if (this._bufferViewArray) {
+                    for (let mipLevel = 0; mipLevel < this._bufferViewArray.length; mipLevel++) {
+                        const mipData = this._bufferViewArray[mipLevel];
+                        if (mipData) {
+                            this._engine.updateRawTexture2DArray(this, mipData, this.format, this.invertY, this._compression, this.type, mipLevel);
+                        }
+                    }
+                }
 
                 this.isReady = true;
                 break;
@@ -482,7 +523,7 @@ export class InternalTexture extends TextureSampler {
 
             case InternalTextureSource.CubeRaw:
                 proxy = this._engine.createRawCubeTexture(
-                    this._bufferViewArray!,
+                    this._bufferViewArray,
                     this.width,
                     this._originalFormat ?? this.format,
                     this.type,
@@ -524,6 +565,13 @@ export class InternalTexture extends TextureSampler {
                 // Will be handled at the RenderTargetWrapper level
                 break;
             }
+
+            case InternalTextureSource.External: {
+                // The underlying resource is owned by the host application; Babylon cannot rebuild it.
+                // The host re-supplies a fresh handle via updateWrappedWebGLTexture / updateWrappedNativeTexture /
+                // updateWrappedWebGPUTexture from its onContextRestoredObservable handler.
+                break;
+            }
         }
     }
 
@@ -536,6 +584,13 @@ export class InternalTexture extends TextureSampler {
         this._hardwareTexture?.setUsage(target._source, this.generateMipMaps, this.is2DArray, this.isCube, this.is3D, this.width, this.height, this.depth);
 
         target._hardwareTexture = this._hardwareTexture;
+        // Refresh the target's uniqueId so that caches keyed by uniqueId (e.g. the
+        // WebGPU global bind-group cache) see the hardware texture as a new resource
+        // and rebuild GPU bind groups referencing it. Without this, callers that swap
+        // a raw GPU texture for a prefiltered one (e.g. HDR/PMREM prefiltering) would
+        // continue to receive stale GPUBindGroups that hold views over the now-destroyed
+        // source GPU texture, causing "Destroyed texture used in a submit" errors.
+        target._setUniqueId(InternalTexture._Counter++);
         if (swapAll) {
             target._isRGBD = this._isRGBD;
         }

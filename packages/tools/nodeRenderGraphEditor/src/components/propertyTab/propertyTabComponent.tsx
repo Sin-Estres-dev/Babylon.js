@@ -1,6 +1,6 @@
 import * as React from "react";
-import type { GlobalState } from "../../globalState";
-import type { Nullable } from "core/types";
+import { type GlobalState } from "../../globalState";
+import { type Nullable } from "core/types";
 import { LineContainerComponent } from "../../sharedComponents/lineContainerComponent";
 import { StringTools } from "shared-ui-components/stringTools";
 import { FileButtonLineComponent } from "../../sharedComponents/fileButtonLineComponent";
@@ -12,22 +12,23 @@ import { Engine } from "core/Engines/engine";
 import { FramePropertyTabComponent } from "../../graphSystem/properties/framePropertyComponent";
 import { FrameNodePortPropertyTabComponent } from "../../graphSystem/properties/frameNodePortPropertyComponent";
 import { NodePortPropertyTabComponent } from "../../graphSystem/properties/nodePortPropertyComponent";
-import type { Observer } from "core/Misc/observable";
+import { type Observer } from "core/Misc/observable";
 import { TextureMemoryUsagePropertyTabComponent } from "./textureMemoryUsagePropertyTabComponent";
 import { LogEntry } from "../log/logComponent";
 import "./propertyTab.scss";
 import { GraphNode } from "shared-ui-components/nodeGraphSystem/graphNode";
 import { GraphFrame } from "shared-ui-components/nodeGraphSystem/graphFrame";
 import { NodePort } from "shared-ui-components/nodeGraphSystem/nodePort";
-import type { FrameNodePort } from "shared-ui-components/nodeGraphSystem/frameNodePort";
+import { type FrameNodePort } from "shared-ui-components/nodeGraphSystem/frameNodePort";
 import { IsFramePortData } from "shared-ui-components/nodeGraphSystem/tools";
 import { TextInputLineComponent } from "shared-ui-components/lines/textInputLineComponent";
 import { ButtonLineComponent } from "shared-ui-components/lines/buttonLineComponent";
-import type { LockObject } from "shared-ui-components/tabs/propertyGrids/lockObject";
+import { type LockObject } from "shared-ui-components/tabs/propertyGrids/lockObject";
 import { TextLineComponent } from "shared-ui-components/lines/textLineComponent";
 import { SliderLineComponent } from "shared-ui-components/lines/sliderLineComponent";
 import { NodeRenderGraph } from "core/FrameGraph/Node/nodeRenderGraph";
 import { OptionsLine } from "shared-ui-components/lines/optionsLineComponent";
+import { McpSessionComponent } from "../mcpSession/mcpSessionComponent";
 
 interface IPropertyTabComponentProps {
     globalState: GlobalState;
@@ -117,10 +118,12 @@ export class PropertyTabComponent extends React.Component<IPropertyTabComponentP
         this.props.globalState.onLogRequiredObservable.notifyObservers(new LogEntry("Saving your render graph to Babylon.js snippet server...", false));
         this.props.globalState
             .customSave!.action(SerializationTools.Serialize(this.props.globalState.nodeRenderGraph, this.props.globalState))
+            // eslint-disable-next-line github/no-then
             .then(() => {
                 this.props.globalState.onLogRequiredObservable.notifyObservers(new LogEntry("Render graph saved successfully", false));
                 this.setState({ uploadInProgress: false });
             })
+            // eslint-disable-next-line github/no-then
             .catch((err) => {
                 this.props.globalState.onLogRequiredObservable.notifyObservers(new LogEntry(err, true));
                 this.setState({ uploadInProgress: false });
@@ -145,6 +148,7 @@ export class PropertyTabComponent extends React.Component<IPropertyTabComponentP
 
                     this.forceUpdate();
                     if (navigator.clipboard) {
+                        // eslint-disable-next-line @typescript-eslint/no-floating-promises
                         navigator.clipboard.writeText(renderGraph.snippetId);
                     }
 
@@ -195,11 +199,13 @@ export class PropertyTabComponent extends React.Component<IPropertyTabComponentP
         this.props.globalState.stateManager.onSelectionChangedObservable.notifyObservers(null);
 
         NodeRenderGraph.ParseFromSnippetAsync(snippedId, this.props.globalState.scene, undefined, renderGraph)
-            .then(() => {
-                renderGraph.build();
+            // eslint-disable-next-line github/no-then
+            .then(async () => {
+                await renderGraph.buildAsync();
                 this.props.globalState.onFrame.notifyObservers();
                 this.props.globalState.onClearUndoStack.notifyObservers();
             })
+            // eslint-disable-next-line github/no-then
             .catch((err) => {
                 this.props.globalState.hostDocument.defaultView!.alert("Unable to load your node render graph: " + err);
             });
@@ -252,6 +258,7 @@ export class PropertyTabComponent extends React.Component<IPropertyTabComponentP
                 </div>
                 <div>
                     <LineContainerComponent title="GENERAL">
+                        <TextInputLineComponent label="Name" lockObject={this.props.globalState.lockObject} target={this.props.globalState.nodeRenderGraph} propertyName="name" />
                         <OptionsLine
                             label="Engine"
                             target={this}
@@ -274,14 +281,14 @@ export class PropertyTabComponent extends React.Component<IPropertyTabComponentP
                             label="Comment"
                             multilines={true}
                             lockObject={this.props.globalState.lockObject}
-                            value={this.props.globalState.nodeRenderGraph!.comment}
+                            value={this.props.globalState.nodeRenderGraph.comment}
                             target={this.props.globalState.nodeRenderGraph}
                             propertyName="comment"
                         />
                         <ButtonLineComponent
                             label="Reset to default"
                             onClick={() => {
-                                this.props.globalState.nodeRenderGraph!.setToDefault();
+                                this.props.globalState.nodeRenderGraph.setToDefault();
                                 this.props.globalState.onResetRequiredObservable.notifyObservers(true);
                                 this.props.globalState.onFrame.notifyObservers();
                                 this.props.globalState.onClearUndoStack.notifyObservers();
@@ -337,13 +344,13 @@ export class PropertyTabComponent extends React.Component<IPropertyTabComponentP
                         <ButtonLineComponent
                             label="Generate code"
                             onClick={() => {
-                                StringTools.DownloadAsFile(this.props.globalState.hostDocument, this.props.globalState.nodeRenderGraph!.generateCode(), "code.txt");
+                                StringTools.DownloadAsFile(this.props.globalState.hostDocument, this.props.globalState.nodeRenderGraph.generateCode(), "code.txt");
                             }}
                         />
                         {this.props.globalState.customSave && (
                             <>
                                 <ButtonLineComponent
-                                    label={this.props.globalState.customSave!.label}
+                                    label={this.props.globalState.customSave.label}
                                     isDisabled={this.state.uploadInProgress}
                                     onClick={() => {
                                         this.customSave();
@@ -355,9 +362,7 @@ export class PropertyTabComponent extends React.Component<IPropertyTabComponentP
                     </LineContainerComponent>
                     {!this.props.globalState.customSave && (
                         <LineContainerComponent title="SNIPPET">
-                            {this.props.globalState.nodeRenderGraph!.snippetId && (
-                                <TextLineComponent label="Snippet ID" value={this.props.globalState.nodeRenderGraph!.snippetId} />
-                            )}
+                            {this.props.globalState.nodeRenderGraph.snippetId && <TextLineComponent label="Snippet ID" value={this.props.globalState.nodeRenderGraph.snippetId} />}
                             <ButtonLineComponent label="Load from snippet server" onClick={() => this.loadFromSnippet()} />
                             <ButtonLineComponent
                                 label="Save to snippet server"
@@ -367,6 +372,7 @@ export class PropertyTabComponent extends React.Component<IPropertyTabComponentP
                             />
                         </LineContainerComponent>
                     )}
+                    <McpSessionComponent globalState={this.props.globalState} />
                     <TextureMemoryUsagePropertyTabComponent globalState={this.props.globalState}></TextureMemoryUsagePropertyTabComponent>
                 </div>
             </div>

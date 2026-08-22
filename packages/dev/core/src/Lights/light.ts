@@ -1,18 +1,16 @@
 import { serialize, serializeAsColor3, expandToProperty } from "../Misc/decorators";
-import type { Nullable } from "../types";
-import type { Scene } from "../scene";
-import type { Matrix } from "../Maths/math.vector";
-import { Vector3 } from "../Maths/math.vector";
-import { Color3, TmpColors } from "../Maths/math.color";
+import { type Nullable } from "../types";
+import { type Scene } from "../scene";
+import { type Matrix, Vector3 } from "../Maths/math.vector.pure";
+import { Color3, TmpColors } from "../Maths/math.color.pure";
 import { Node } from "../node";
-import type { AbstractMesh } from "../Meshes/abstractMesh";
-import type { Effect } from "../Materials/effect";
+import { type AbstractMesh } from "../Meshes/abstractMesh";
+import { type Effect } from "../Materials/effect";
 import { UniformBuffer } from "../Materials/uniformBuffer";
-import type { IShadowGenerator } from "./Shadows/shadowGenerator";
+import { type IShadowGenerator } from "./Shadows/shadowGenerator";
 import { GetClass } from "../Misc/typeStore";
-import type { ISortableLight } from "./lightConstants";
-import { LightConstants } from "./lightConstants";
-import type { Camera } from "../Cameras/camera";
+import { type ISortableLight, LightConstants } from "./lightConstants";
+import { type Camera } from "../Cameras/camera";
 import { SerializationHelper } from "../Misc/decorators.serialization";
 /**
  * Base class of all the lights in Babylon. It groups all the generic information about lights.
@@ -144,7 +142,8 @@ export abstract class Light extends Node implements ISortableLight {
     public intensity = 1.0;
 
     private _range = Number.MAX_VALUE;
-    protected _inverseSquaredRange = 0;
+    /** @internal */
+    public _inverseSquaredRange = 0;
 
     /**
      * Defines how far from the source the light is impacting in scene units.
@@ -210,7 +209,7 @@ export abstract class Light extends Node implements ISortableLight {
      * exceeding the number allowed of the materials.
      */
     @expandToProperty("_reorderLightsInScene")
-    public renderPriority: number = 0;
+    public accessor renderPriority: number = 0;
 
     @serialize("shadowEnabled")
     private _shadowEnabled: boolean = true;
@@ -368,21 +367,38 @@ export abstract class Light extends Node implements ISortableLight {
     private _lastUseSpecular: boolean;
 
     /**
+     * Used internally by ClusteredLight to sort lights
+     * @internal
+     */
+    public _currentViewDepth = 0;
+
+    /**
+     * Used internally by ClusteredLightContainer to keep child lights out of mesh light source lists.
+     * @internal
+     */
+    public _clusteredContainer: Nullable<Light> = null;
+
+    /**
      * Creates a Light object in the scene.
      * Documentation : https://doc.babylonjs.com/features/featuresDeepDive/lights/lights_introduction
      * @param name The friendly name of the light
      * @param scene The scene the light belongs too
+     * @param dontAddToScene True to not add the light to the scene
      */
-    constructor(name: string, scene?: Scene) {
+    constructor(name: string, scene?: Scene, dontAddToScene?: boolean) {
         super(name, scene, false);
-        this.getScene().addLight(this);
+        if (!dontAddToScene) {
+            this.getScene().addLight(this);
+        }
         this._uniformBuffer = new UniformBuffer(this.getScene().getEngine(), undefined, undefined, name);
         this._buildUniformLayout();
 
         this.includedOnlyMeshes = [] as AbstractMesh[];
         this.excludedMeshes = [] as AbstractMesh[];
 
-        this._resyncMeshes();
+        if (!dontAddToScene) {
+            this._resyncMeshes();
+        }
     }
 
     protected abstract _buildUniformLayout(): void;
@@ -483,7 +499,7 @@ export abstract class Light extends Node implements ISortableLight {
      */
     public override toString(fullDetails?: boolean): string {
         let ret = "Name: " + this.name;
-        ret += ", type: " + ["Point", "Directional", "Spot", "Hemispheric"][this.getTypeID()];
+        ret += ", type: " + ["Point", "Directional", "Spot", "Hemispheric", "Clustered"][this.getTypeID()];
         if (this.animations) {
             for (let i = 0; i < this.animations.length; i++) {
                 ret += ", animation[0]: " + this.animations[i].toString(fullDetails);
@@ -610,6 +626,7 @@ export abstract class Light extends Node implements ISortableLight {
      * Returns the light type ID (integer).
      * @returns The light Type id as a constant defines in Light.LIGHTTYPEID_x
      */
+    // eslint-disable-next-line @typescript-eslint/naming-convention
     public getTypeID(): number {
         return 0;
     }
@@ -711,16 +728,17 @@ export abstract class Light extends Node implements ISortableLight {
      * Parses the passed "parsedLight" and returns a new instanced Light from this parsing.
      * @param parsedLight The JSON representation of the light
      * @param scene The scene to create the parsed light in
+     * @param rootUrl The root url to use to load assets referenced by the light (e.g. textures)
      * @returns the created light after parsing
      */
-    public static Parse(parsedLight: any, scene: Scene): Nullable<Light> {
+    public static Parse(parsedLight: any, scene: Scene, rootUrl: string = ""): Nullable<Light> {
         const constructor = Light.GetConstructorFromName(parsedLight.type, parsedLight.name, scene);
 
         if (!constructor) {
             return null;
         }
 
-        const light = SerializationHelper.Parse(constructor, parsedLight, scene);
+        const light = SerializationHelper.Parse(constructor, parsedLight, scene, rootUrl);
 
         // Inclusion / exclusions
         if (parsedLight.excludedMeshesIds) {
@@ -771,13 +789,30 @@ export abstract class Light extends Node implements ISortableLight {
             light.setEnabled(parsedLight.isEnabled);
         }
 
+        light._onParsed(parsedLight, scene, rootUrl);
+
         return light;
+    }
+
+    /**
+     * Called after the light has been fully parsed and all base properties have been set.
+     * Override in subclasses to handle custom serialized data.
+     * @param _parsedLight The JSON representation of the light
+     * @param _scene The scene the light belongs to
+     * @param _rootUrl The root url to use to load assets referenced by the light (e.g. textures)
+     */
+    protected _onParsed(_parsedLight: any, _scene: Scene, _rootUrl: string = ""): void {
+        // Override in subclasses
     }
 
     private _hookArrayForExcluded(array: AbstractMesh[]): void {
         const oldPush = array.push;
         array.push = (...items: AbstractMesh[]) => {
             const result = oldPush.apply(array, items);
+
+            if (this._clusteredContainer) {
+                return result;
+            }
 
             for (const item of items) {
                 item._resyncLightSource(this);
@@ -788,7 +823,11 @@ export abstract class Light extends Node implements ISortableLight {
 
         const oldSplice = array.splice;
         array.splice = (index: number, deleteCount?: number) => {
-            const deleted = oldSplice.apply(array, [index, deleteCount]);
+            const deleted = oldSplice.call(array, index, deleteCount ?? array.length);
+
+            if (this._clusteredContainer) {
+                return deleted;
+            }
 
             for (const item of deleted) {
                 item._resyncLightSource(this);
@@ -797,8 +836,10 @@ export abstract class Light extends Node implements ISortableLight {
             return deleted;
         };
 
-        for (const item of array) {
-            item._resyncLightSource(this);
+        if (!this._clusteredContainer) {
+            for (const item of array) {
+                item._resyncLightSource(this);
+            }
         }
     }
 
@@ -814,7 +855,7 @@ export abstract class Light extends Node implements ISortableLight {
 
         const oldSplice = array.splice;
         array.splice = (index: number, deleteCount?: number) => {
-            const deleted = oldSplice.apply(array, [index, deleteCount]);
+            const deleted = oldSplice.call(array, index, deleteCount ?? array.length);
 
             this._resyncMeshes();
 
@@ -825,6 +866,10 @@ export abstract class Light extends Node implements ISortableLight {
     }
 
     private _resyncMeshes() {
+        if (this._clusteredContainer) {
+            return;
+        }
+
         for (const mesh of this.getScene().meshes) {
             mesh._resyncLightSource(this);
         }
@@ -906,6 +951,11 @@ export abstract class Light extends Node implements ISortableLight {
                 // No fall off in hemispheric light.
                 photometricScale = 1.0;
                 break;
+
+            case Light.LIGHTTYPEID_RECT_AREALIGHT:
+                // Area lights interpret their intensity directly; no additional photometric scaling is applied.
+                photometricScale = 1.0;
+                break;
         }
         return photometricScale;
     }
@@ -920,6 +970,15 @@ export abstract class Light extends Node implements ISortableLight {
             scene.requireLightSorting = true;
         }
         this.getScene().sortLightsByPriority();
+    }
+
+    /**
+     * Returns true when all texture resources used by this light are ready (e.g. projection textures).
+     * Override in subclasses that use texture resources.
+     * @returns true if all light textures are ready
+     */
+    public areLightTexturesReady(): boolean {
+        return true;
     }
 
     /**

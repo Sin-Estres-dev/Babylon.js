@@ -1,6 +1,9 @@
 // _____________________________ Diffuse ________________________________________
 var finalDiffuse: vec3f = diffuseBase;
 finalDiffuse *= surfaceAlbedo;
+#if defined(SS_REFRACTION) && !defined(UNLIT) && !defined(LEGACY_SPECULAR_ENERGY_CONSERVATION)
+    finalDiffuse *= subSurfaceOut.refractionOpacity;
+#endif
 #if defined(SS_TRANSLUCENCY) && !defined(UNLIT)
     finalDiffuse += diffuseTransmissionBase;
 #endif
@@ -9,12 +12,12 @@ finalDiffuse *= uniforms.vLightingIntensity.x;
 
 // _____________________________ Ambient ________________________________________
 var finalAmbient: vec3f = uniforms.vAmbientColor;
-finalAmbient *= surfaceAlbedo.rgb;
+finalAmbient = finalAmbient * surfaceAlbedo.rgb;
 
 // _____________________________ Emissive ________________________________________
 var finalEmissive: vec3f = uniforms.vEmissiveColor;
 #ifdef EMISSIVE
-var emissiveColorTex: vec3f = textureSample(emissiveSampler, emissiveSamplerSampler, fragmentInputs.vEmissiveUV + uvOffset).rgb;
+var emissiveColorTex: vec3f = TEXRD(emissiveSampler, emissiveSamplerSampler, fragmentInputs.vEmissiveUV + uvOffset).rgb;
 #ifdef GAMMAEMISSIVE
     finalEmissive *= toLinearSpaceVec3(emissiveColorTex.rgb);
 #else

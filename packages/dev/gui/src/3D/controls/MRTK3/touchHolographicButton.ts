@@ -1,31 +1,31 @@
-import type { AbstractMesh } from "core/Meshes/abstractMesh";
-import type { Control3D } from "../control3D";
-import type { Mesh } from "core/Meshes/mesh";
-import type { Nullable } from "core/types";
-import type { Observer } from "core/Misc/observable";
-import type { Scene } from "core/scene";
-import type { Vector3WithInfo } from "../../vector3WithInfo";
+import { type AbstractMesh } from "core/Meshes/abstractMesh";
+import { type Control3D } from "../control3D";
+import { type Mesh } from "core/Meshes/mesh";
+import { type Nullable } from "core/types";
+import { type Observer } from "core/Misc/observable";
+import { type Scene } from "core/scene";
+import { type Vector3WithInfo } from "../../vector3WithInfo";
 
 import { AdvancedDynamicTexture } from "../../../2D/advancedDynamicTexture";
 import { Animation } from "core/Animations/animation";
 import { AnimationGroup } from "core/Animations/animationGroup";
 import { Color3, Color4 } from "core/Maths/math.color";
-import { Control } from "../../../2D/controls/control";
+import { Control } from "../../../2D/controls/control.pure";
 import { CreatePlane } from "core/Meshes/Builders/planeBuilder";
 import { CreateBox } from "core/Meshes/Builders/boxBuilder";
 import { IsDocumentAvailable } from "core/Misc/domManagement";
 import { FadeInOutBehavior } from "core/Behaviors/Meshes/fadeInOutBehavior";
-import { Grid } from "../../../2D/controls/grid";
-import { Image } from "../../../2D/controls/image";
-import { MRDLBackglowMaterial } from "../../materials/mrdl/mrdlBackglowMaterial";
-import { MRDLBackplateMaterial } from "../../materials/mrdl/mrdlBackplateMaterial";
-import { MRDLFrontplateMaterial } from "../../materials/mrdl/mrdlFrontplateMaterial";
-import { MRDLInnerquadMaterial } from "../../materials/mrdl/mrdlInnerquadMaterial";
-import { Rectangle } from "../../../2D/controls/rectangle";
+import { Grid } from "../../../2D/controls/grid.pure";
+import { Image } from "../../../2D/controls/image.pure";
+import { MRDLBackglowMaterial } from "../../materials/mrdl/mrdlBackglowMaterial.pure";
+import { MRDLBackplateMaterial } from "../../materials/mrdl/mrdlBackplateMaterial.pure";
+import { MRDLFrontplateMaterial } from "../../materials/mrdl/mrdlFrontplateMaterial.pure";
+import { MRDLInnerquadMaterial } from "../../materials/mrdl/mrdlInnerquadMaterial.pure";
+import { Rectangle } from "../../../2D/controls/rectangle.pure";
 import { SceneLoader } from "core/Loading/sceneLoader";
-import { StackPanel } from "../../../2D/controls/stackPanel";
+import { StackPanel } from "../../../2D/controls/stackPanel.pure";
 import { StandardMaterial } from "core/Materials/standardMaterial";
-import { TextBlock } from "../../../2D/controls/textBlock";
+import { TextBlock } from "../../../2D/controls/textBlock.pure";
 import { TouchButton3D } from "../touchButton3D";
 import { TransformNode } from "core/Meshes/transformNode";
 import { Vector3 } from "core/Maths/math.vector";
@@ -216,7 +216,7 @@ export class TouchHolographicButton extends TouchButton3D {
      * Gets the mesh used to render this control
      */
     public override get mesh(): Nullable<AbstractMesh> {
-        return this._backPlate as AbstractMesh;
+        return this._backPlate;
     }
 
     /**
@@ -616,6 +616,7 @@ export class TouchHolographicButton extends TouchButton3D {
         backPlateMesh.visibility = 0;
         backPlateMesh.scaling.z = 0.2;
         const baseUrl = Tools.GetAssetUrl(TouchHolographicButton.MRTK_ASSET_BASE_URL);
+        // eslint-disable-next-line @typescript-eslint/no-floating-promises, github/no-then
         SceneLoader.ImportMeshAsync(undefined, baseUrl, TouchHolographicButton.BACKPLATE_MODEL_FILENAME, scene).then((result) => {
             const backPlateModel = result.meshes[1];
             backPlateModel.visibility = 0;
@@ -654,6 +655,7 @@ export class TouchHolographicButton extends TouchButton3D {
         collisionMesh.visibility = 0;
         collisionMesh.position = Vector3.Forward(scene.useRightHandedSystem).scale((this.backPlateDepth - this.frontPlateDepth) / 2);
         const baseUrl = Tools.GetAssetUrl(TouchHolographicButton.MRTK_ASSET_BASE_URL);
+        // eslint-disable-next-line @typescript-eslint/no-floating-promises, github/no-then
         SceneLoader.ImportMeshAsync(undefined, baseUrl, TouchHolographicButton.FRONTPLATE_MODEL_FILENAME, scene).then((result) => {
             const collisionPlate = CreateBox(
                 `${this.name}_collisionPlate`,
@@ -701,6 +703,7 @@ export class TouchHolographicButton extends TouchButton3D {
         innerQuadMesh.position.z += this.backPlateDepth / 2 - this.flatPlaneDepth;
 
         const baseUrl = Tools.GetAssetUrl(TouchHolographicButton.MRTK_ASSET_BASE_URL);
+        // eslint-disable-next-line @typescript-eslint/no-floating-promises, github/no-then
         SceneLoader.ImportMeshAsync(undefined, baseUrl, TouchHolographicButton.INNERQUAD_MODEL_FILENAME, scene).then((result) => {
             const innerQuadModel = result.meshes[1];
             innerQuadModel.name = `${this.name}_innerQuad`;
@@ -731,6 +734,7 @@ export class TouchHolographicButton extends TouchButton3D {
         backGlowMesh.position.z += this.backPlateDepth / 2 - this.flatPlaneDepth * 2;
 
         const baseUrl = Tools.GetAssetUrl(TouchHolographicButton.MRTK_ASSET_BASE_URL);
+        // eslint-disable-next-line @typescript-eslint/no-floating-promises, github/no-then
         SceneLoader.ImportMeshAsync(undefined, baseUrl, TouchHolographicButton.BACKGLOW_MODEL_FILENAME, scene).then((result) => {
             const backGlowModel = result.meshes[1];
             backGlowModel.name = `${this.name}_backGlow`;

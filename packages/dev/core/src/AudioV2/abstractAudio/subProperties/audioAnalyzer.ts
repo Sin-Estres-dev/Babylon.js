@@ -1,28 +1,27 @@
 import { Logger } from "../../../Misc/logger";
-import type { Nullable } from "../../../types";
-import type { AudioAnalyzerFFTSizeType } from "../../abstractAudio/subProperties/abstractAudioAnalyzer";
-import { _AudioAnalyzerDefaults, AbstractAudioAnalyzer } from "../../abstractAudio/subProperties/abstractAudioAnalyzer";
-import type { _AbstractAudioSubGraph } from "../subNodes/abstractAudioSubGraph";
+import { type Nullable } from "../../../types";
+import { type AudioAnalyzerFFTSizeType, _AudioAnalyzerDefaults, AbstractAudioAnalyzer } from "../../abstractAudio/subProperties/abstractAudioAnalyzer";
+import { type _AbstractAudioSubGraph } from "../subNodes/abstractAudioSubGraph";
 import { _GetAudioAnalyzerSubNode, _SetAudioAnalyzerProperty } from "../subNodes/audioAnalyzerSubNode";
 import { AudioSubNode } from "../subNodes/audioSubNode";
 
-let _emptyByteFrequencyData: Nullable<Uint8Array> = null;
-let _emptyFloatFrequencyData: Nullable<Float32Array> = null;
+let EmptyByteFrequencyData: Nullable<Uint8Array> = null;
+let EmptyFloatFrequencyData: Nullable<Float32Array> = null;
 
 /** @internal */
 export function _GetEmptyByteFrequencyData(): Uint8Array {
-    if (!_emptyByteFrequencyData) {
-        _emptyByteFrequencyData = new Uint8Array();
+    if (!EmptyByteFrequencyData) {
+        EmptyByteFrequencyData = new Uint8Array();
     }
-    return _emptyByteFrequencyData;
+    return EmptyByteFrequencyData;
 }
 
 /** @internal */
 export function _GetEmptyFloatFrequencyData(): Float32Array {
-    if (!_emptyFloatFrequencyData) {
-        _emptyFloatFrequencyData = new Float32Array();
+    if (!EmptyFloatFrequencyData) {
+        EmptyFloatFrequencyData = new Float32Array();
     }
-    return _emptyFloatFrequencyData;
+    return EmptyFloatFrequencyData;
 }
 
 /** @internal */
@@ -88,7 +87,8 @@ export class _AudioAnalyzer extends AbstractAudioAnalyzer {
     public dispose(): void {
         const subNode = _GetAudioAnalyzerSubNode(this._subGraph);
         if (subNode) {
-            this._subGraph.removeSubNode(subNode);
+            // eslint-disable-next-line @typescript-eslint/no-floating-promises
+            this._subGraph.removeSubNodeAsync(subNode);
             subNode.dispose();
         }
     }
@@ -97,9 +97,8 @@ export class _AudioAnalyzer extends AbstractAudioAnalyzer {
     public async enableAsync(): Promise<void> {
         const subNode = _GetAudioAnalyzerSubNode(this._subGraph);
         if (!subNode) {
-            await this._subGraph.createAndAddSubNode(AudioSubNode.ANALYZER);
+            await this._subGraph.createAndAddSubNodeAsync(AudioSubNode.ANALYZER);
         }
-        return Promise.resolve();
     }
 
     /** @internal */
@@ -107,6 +106,7 @@ export class _AudioAnalyzer extends AbstractAudioAnalyzer {
         const subNode = _GetAudioAnalyzerSubNode(this._subGraph);
         if (!subNode) {
             Logger.Warn("AudioAnalyzer not enabled");
+            // eslint-disable-next-line @typescript-eslint/no-floating-promises
             this.enableAsync();
             return _GetEmptyByteFrequencyData();
         }
@@ -114,13 +114,38 @@ export class _AudioAnalyzer extends AbstractAudioAnalyzer {
     }
 
     /** @internal */
+    public override getByteTimeDomainData(): Uint8Array {
+        const subNode = _GetAudioAnalyzerSubNode(this._subGraph);
+        if (!subNode) {
+            Logger.Warn("AudioAnalyzer not enabled");
+            // eslint-disable-next-line @typescript-eslint/no-floating-promises
+            this.enableAsync();
+            return super.getByteTimeDomainData();
+        }
+        return subNode.getByteTimeDomainData();
+    }
+
+    /** @internal */
     public getFloatFrequencyData(): Float32Array {
         const subNode = _GetAudioAnalyzerSubNode(this._subGraph);
         if (!subNode) {
             Logger.Warn("AudioAnalyzer not enabled");
+            // eslint-disable-next-line @typescript-eslint/no-floating-promises
             this.enableAsync();
             return _GetEmptyFloatFrequencyData();
         }
         return subNode.getFloatFrequencyData();
+    }
+
+    /** @internal */
+    public override getFloatTimeDomainData(): Float32Array {
+        const subNode = _GetAudioAnalyzerSubNode(this._subGraph);
+        if (!subNode) {
+            Logger.Warn("AudioAnalyzer not enabled");
+            // eslint-disable-next-line @typescript-eslint/no-floating-promises
+            this.enableAsync();
+            return super.getFloatTimeDomainData();
+        }
+        return subNode.getFloatTimeDomainData();
     }
 }

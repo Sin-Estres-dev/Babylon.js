@@ -1,4 +1,4 @@
-import type { Nullable } from "../../types";
+import { type Nullable } from "../../types";
 import { GreasedLineMeshColorMode } from "./greasedLineMaterialInterfaces";
 
 /**
@@ -13,7 +13,9 @@ export function GetCustomCode(shaderType: string, cameraFacing: boolean): Nullab
         const obj: any = {
             CUSTOM_VERTEX_DEFINITIONS: `
                 attribute float grl_widths;
-                attribute vec3 grl_offsets;
+                #ifdef GREASED_LINE_USE_OFFSETS
+                    attribute vec3 grl_offsets;
+                #endif
                 attribute float grl_colorPointers;
                 varying float grlCounters;
                 varying float grlColorPointer;
@@ -33,11 +35,16 @@ export function GetCustomCode(shaderType: string, cameraFacing: boolean): Nullab
                 #endif
                 `,
             CUSTOM_VERTEX_UPDATE_POSITION: `
-                #ifdef GREASED_LINE_CAMERA_FACING
+                #ifdef GREASED_LINE_USE_OFFSETS
                     vec3 grlPositionOffset = grl_offsets;
+                #else
+                    vec3 grlPositionOffset = vec3(0.);
+                #endif
+
+                #ifdef GREASED_LINE_CAMERA_FACING
                     positionUpdated += grlPositionOffset;
                 #else
-                    positionUpdated = (positionUpdated + grl_offsets) + (grl_slopes * grl_widths);
+                    positionUpdated = (positionUpdated + grlPositionOffset) + (grl_slopes * grl_widths);
                 #endif
                 `,
             CUSTOM_VERTEX_MAIN_END: `
@@ -56,7 +63,7 @@ export function GetCustomCode(shaderType: string, cameraFacing: boolean): Nullab
                     float grlWidth = grlBaseWidth * grl_widths;
                     
                     vec3 worldDir = normalize(grlNext - grlPrevious);
-                    vec3 nearPosition = positionUpdated + (worldDir * 0.001);
+                    vec3 nearPosition = positionUpdated + (worldDir * 0.01);
                     mat4 grlMatrix = viewProjection * finalWorld;
                     vec4 grlFinalPosition = grlMatrix * vec4(positionUpdated , 1.0);
                     vec4 screenNearPos = grlMatrix * vec4(nearPosition, 1.0);
@@ -88,7 +95,9 @@ export function GetCustomCode(shaderType: string, cameraFacing: boolean): Nullab
                 #endif
                 `,
         };
-        cameraFacing && (obj["!gl_Position\\=viewProjection\\*worldPos;"] = "//"); // not needed for camera facing GRL
+        if (cameraFacing) {
+            obj["!gl_Position\\=viewProjection\\*worldPos;"] = "//"; // not needed for camera facing GRL
+        }
         return obj;
     }
 

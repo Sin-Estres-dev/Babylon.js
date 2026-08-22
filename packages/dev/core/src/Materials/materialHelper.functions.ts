@@ -1,35 +1,28 @@
 import { Logger } from "../Misc/logger";
-import type { Camera } from "../Cameras/camera";
-import type { Scene } from "../scene";
-import type { Effect, IEffectCreationOptions } from "./effect";
-import type { AbstractMesh } from "../Meshes/abstractMesh";
+import { type Scene } from "../scene";
+import { type Effect, type IEffectCreationOptions } from "./effect";
+import { type AbstractMesh } from "../Meshes/abstractMesh";
 import { Constants } from "../Engines/constants";
-import { Color3 } from "../Maths/math.color";
 import { EngineStore } from "../Engines/engineStore";
-import type { Mesh } from "../Meshes/mesh";
-import type { UniformBuffer } from "./uniformBuffer";
-import type { BaseTexture } from "./Textures/baseTexture";
-import type { PrePassConfiguration } from "./prePassConfiguration";
-import type { Light } from "../Lights/light";
-import type { MaterialDefines } from "./materialDefines";
-import type { EffectFallbacks } from "./effectFallbacks";
+import { type Mesh } from "../Meshes/mesh";
+import { type UniformBuffer } from "./uniformBuffer";
+import { type BaseTexture } from "./Textures/baseTexture";
+import { type PrePassConfiguration } from "./prePassConfiguration";
+import { type Light } from "../Lights/light";
+import { type MaterialDefines } from "./materialDefines";
+import { type EffectFallbacks } from "./effectFallbacks";
 import { LightConstants } from "../Lights/lightConstants";
-import type { AbstractEngine } from "../Engines/abstractEngine";
-import type { Material } from "./material";
-import type { Nullable } from "../types";
-import { prepareDefinesForClipPlanes } from "./clipPlaneMaterialHelper";
-import type { MorphTargetManager } from "core/Morph/morphTargetManager";
-
-// Temps
-const _TempFogColor = Color3.Black();
-const _TmpMorphInfluencers = {
-    NUM_MORPH_INFLUENCERS: 0,
-    NORMAL: false,
-    TANGENT: false,
-    UV: false,
-    UV2: false,
-    COLOR: false,
-};
+import { type AbstractEngine } from "../Engines/abstractEngine";
+import { type Material } from "./material";
+import { type Nullable } from "../types";
+import { PrepareDefinesForClipPlanes } from "./clipPlaneMaterialHelper";
+import { type MorphTargetManager } from "../Morph/morphTargetManager";
+import { type IColor3Like } from "core/Maths/math.like";
+import { MaterialFlags } from "./materialFlags";
+import { type CubeTexture } from "./Textures/cubeTexture";
+import { type Color3 } from "core/Maths/math.color";
+import { ShaderLanguage } from "./shaderLanguage";
+import { type Camera } from "../Cameras/camera";
 
 /**
  * Binds the logarithmic depth information from the scene to the effect for the given defines.
@@ -47,6 +40,17 @@ export function BindLogDepth(defines: any, effect: Effect, scene: Scene): void {
     }
 }
 
+// Temps
+const TempFogColor: IColor3Like = { r: 0, g: 0, b: 0 };
+const TmpMorphInfluencers = {
+    NUM_MORPH_INFLUENCERS: 0,
+    NORMAL: false,
+    TANGENT: false,
+    UV: false,
+    UV2: false,
+    COLOR: false,
+};
+
 /**
  * Binds the fog information from the scene to the effect for the given mesh.
  * @param scene The scene the lights belongs to
@@ -59,8 +63,8 @@ export function BindFogParameters(scene: Scene, mesh?: AbstractMesh, effect?: Ef
         effect.setFloat4("vFogInfos", scene.fogMode, scene.fogStart, scene.fogEnd, scene.fogDensity);
         // Convert fog color to linear space if used in a linear space computed shader.
         if (linearSpace) {
-            scene.fogColor.toLinearSpaceToRef(_TempFogColor, scene.getEngine().useExactSrgbConversions);
-            effect.setColor3("vFogColor", _TempFogColor);
+            scene.fogColor.toLinearSpaceToRef(TempFogColor, scene.getEngine().useExactSrgbConversions);
+            effect.setColor3("vFogColor", TempFogColor);
         } else {
             effect.setColor3("vFogColor", scene.fogColor);
         }
@@ -100,19 +104,43 @@ export function PrepareDefinesAndAttributesForMorphTargets(
 
     defines.push("#define MORPHTARGETS");
 
-    if (morphTargetManager.hasPositions) defines.push("#define MORPHTARGETTEXTURE_HASPOSITIONS");
-    if (morphTargetManager.hasNormals) defines.push("#define MORPHTARGETTEXTURE_HASNORMALS");
-    if (morphTargetManager.hasTangents) defines.push("#define MORPHTARGETTEXTURE_HASTANGENTS");
-    if (morphTargetManager.hasUVs) defines.push("#define MORPHTARGETTEXTURE_HASUVS");
-    if (morphTargetManager.hasUV2s) defines.push("#define MORPHTARGETTEXTURE_HASUV2S");
-    if (morphTargetManager.hasColors) defines.push("#define MORPHTARGETTEXTURE_HASCOLORS");
+    if (morphTargetManager.hasPositions) {
+        defines.push("#define MORPHTARGETTEXTURE_HASPOSITIONS");
+    }
+    if (morphTargetManager.hasNormals) {
+        defines.push("#define MORPHTARGETTEXTURE_HASNORMALS");
+    }
+    if (morphTargetManager.hasTangents) {
+        defines.push("#define MORPHTARGETTEXTURE_HASTANGENTS");
+    }
+    if (morphTargetManager.hasUVs) {
+        defines.push("#define MORPHTARGETTEXTURE_HASUVS");
+    }
+    if (morphTargetManager.hasUV2s) {
+        defines.push("#define MORPHTARGETTEXTURE_HASUV2S");
+    }
+    if (morphTargetManager.hasColors) {
+        defines.push("#define MORPHTARGETTEXTURE_HASCOLORS");
+    }
 
-    if (morphTargetManager.supportsPositions && usePositionMorph) defines.push("#define MORPHTARGETS_POSITION");
-    if (morphTargetManager.supportsNormals && useNormalMorph) defines.push("#define MORPHTARGETS_NORMAL");
-    if (morphTargetManager.supportsTangents && useTangentMorph) defines.push("#define MORPHTARGETS_TANGENT");
-    if (morphTargetManager.supportsUVs && useUVMorph) defines.push("#define MORPHTARGETS_UV");
-    if (morphTargetManager.supportsUV2s && useUV2Morph) defines.push("#define MORPHTARGETS_UV2");
-    if (morphTargetManager.supportsColors && useColorMorph) defines.push("#define MORPHTARGETS_COLOR");
+    if (morphTargetManager.supportsPositions && usePositionMorph) {
+        defines.push("#define MORPHTARGETS_POSITION");
+    }
+    if (morphTargetManager.supportsNormals && useNormalMorph) {
+        defines.push("#define MORPHTARGETS_NORMAL");
+    }
+    if (morphTargetManager.supportsTangents && useTangentMorph) {
+        defines.push("#define MORPHTARGETS_TANGENT");
+    }
+    if (morphTargetManager.supportsUVs && useUVMorph) {
+        defines.push("#define MORPHTARGETS_UV");
+    }
+    if (morphTargetManager.supportsUV2s && useUV2Morph) {
+        defines.push("#define MORPHTARGETS_UV2");
+    }
+    if (morphTargetManager.supportsColors && useColorMorph) {
+        defines.push("#define MORPHTARGETS_COLOR");
+    }
 
     defines.push("#define NUM_MORPH_INFLUENCERS " + numMorphInfluencers);
 
@@ -120,14 +148,14 @@ export function PrepareDefinesAndAttributesForMorphTargets(
         defines.push("#define MORPHTARGETS_TEXTURE");
     }
 
-    _TmpMorphInfluencers.NUM_MORPH_INFLUENCERS = numMorphInfluencers;
-    _TmpMorphInfluencers.NORMAL = useNormalMorph;
-    _TmpMorphInfluencers.TANGENT = useTangentMorph;
-    _TmpMorphInfluencers.UV = useUVMorph;
-    _TmpMorphInfluencers.UV2 = useUV2Morph;
-    _TmpMorphInfluencers.COLOR = useColorMorph;
+    TmpMorphInfluencers.NUM_MORPH_INFLUENCERS = numMorphInfluencers;
+    TmpMorphInfluencers.NORMAL = useNormalMorph;
+    TmpMorphInfluencers.TANGENT = useTangentMorph;
+    TmpMorphInfluencers.UV = useUVMorph;
+    TmpMorphInfluencers.UV2 = useUV2Morph;
+    TmpMorphInfluencers.COLOR = useColorMorph;
 
-    PrepareAttributesForMorphTargets(attribs, mesh, _TmpMorphInfluencers, usePositionMorph);
+    PrepareAttributesForMorphTargets(attribs, mesh, TmpMorphInfluencers, usePositionMorph);
     return numMorphInfluencers;
 }
 
@@ -138,13 +166,13 @@ export function PrepareDefinesAndAttributesForMorphTargets(
  * @param influencers The number of influencers
  */
 export function PrepareAttributesForMorphTargetsInfluencers(attribs: string[], mesh: AbstractMesh, influencers: number): void {
-    _TmpMorphInfluencers.NUM_MORPH_INFLUENCERS = influencers;
-    _TmpMorphInfluencers.NORMAL = false;
-    _TmpMorphInfluencers.TANGENT = false;
-    _TmpMorphInfluencers.UV = false;
-    _TmpMorphInfluencers.UV2 = false;
-    _TmpMorphInfluencers.COLOR = false;
-    PrepareAttributesForMorphTargets(attribs, mesh, _TmpMorphInfluencers, true);
+    TmpMorphInfluencers.NUM_MORPH_INFLUENCERS = influencers;
+    TmpMorphInfluencers.NORMAL = false;
+    TmpMorphInfluencers.TANGENT = false;
+    TmpMorphInfluencers.UV = false;
+    TmpMorphInfluencers.UV2 = false;
+    TmpMorphInfluencers.COLOR = false;
+    PrepareAttributesForMorphTargets(attribs, mesh, TmpMorphInfluencers, true);
 }
 
 /**
@@ -168,7 +196,7 @@ export function PrepareAttributesForMorphTargets(attribs: string[], mesh: Abstra
         const tangent = manager && manager.supportsTangents && defines["TANGENT"];
         const uv = manager && manager.supportsUVs && defines["UV1"];
         const uv2 = manager && manager.supportsUV2s && defines["UV2"];
-        const color = manager && manager.supportsColors && defines["COLOR"];
+        const color = manager && manager.supportsColors && defines["VERTEXCOLOR"];
         for (let index = 0; index < influencers; index++) {
             if (position) {
                 attribs.push(Constants.PositionKind + index);
@@ -243,6 +271,125 @@ export function BindSceneUniformBuffer(effect: Effect, sceneUbo: UniformBuffer):
 }
 
 /**
+ * Update parameters for IBL
+ * @param scene The scene
+ * @param defines The list of shader defines for the material
+ * @param ubo The uniform buffer to update
+ * @param reflectionColor The color to use for the reflection
+ * @param reflectionTexture The IBL texture
+ * @param realTimeFiltering Whether realtime filtering of IBL texture is being used
+ * @param supportTextureInfo Whether the texture info is supported
+ * @param supportLocalProjection Whether local projection is supported
+ * @param usePBR Whether PBR is being used
+ * @param supportSH Whether spherical harmonics are supported
+ * @param useColor Whether to use the reflection color
+ * @param reflectionBlur The level of blur of the reflection
+ */
+export function BindIBLParameters(
+    scene: Scene,
+    defines: any,
+    ubo: UniformBuffer,
+    reflectionColor: Color3,
+    reflectionTexture: Nullable<BaseTexture> = null,
+    realTimeFiltering: boolean = false,
+    supportTextureInfo: boolean = false,
+    supportLocalProjection: boolean = false,
+    usePBR: boolean = false,
+    supportSH: boolean = false,
+    useColor: boolean = false,
+    reflectionBlur: number = 0
+): void {
+    if (scene.texturesEnabled) {
+        if (reflectionTexture && MaterialFlags.ReflectionTextureEnabled) {
+            ubo.updateMatrix("reflectionMatrix", reflectionTexture.getReflectionTextureMatrix());
+            ubo.updateFloat2("vReflectionInfos", reflectionTexture.level * scene.iblIntensity, reflectionBlur);
+
+            if (supportLocalProjection && (<any>reflectionTexture).boundingBoxSize) {
+                const cubeTexture = <CubeTexture>reflectionTexture;
+
+                ubo.updateVector3("vReflectionPosition", cubeTexture.boundingBoxPosition);
+                ubo.updateVector3("vReflectionSize", cubeTexture.boundingBoxSize);
+            }
+
+            if (realTimeFiltering) {
+                const width = reflectionTexture.getSize().width;
+                ubo.updateFloat2("vReflectionFilteringInfo", width, Math.log2(width));
+            }
+
+            if (supportSH && !defines.USEIRRADIANCEMAP) {
+                const polynomials = reflectionTexture.sphericalPolynomial;
+                if (defines.USESPHERICALFROMREFLECTIONMAP && polynomials) {
+                    if (defines.SPHERICAL_HARMONICS) {
+                        const preScaledHarmonics = polynomials.preScaledHarmonics;
+                        ubo.updateVector3("vSphericalL00", preScaledHarmonics.l00);
+                        ubo.updateVector3("vSphericalL1_1", preScaledHarmonics.l1_1);
+                        ubo.updateVector3("vSphericalL10", preScaledHarmonics.l10);
+                        ubo.updateVector3("vSphericalL11", preScaledHarmonics.l11);
+                        ubo.updateVector3("vSphericalL2_2", preScaledHarmonics.l2_2);
+                        ubo.updateVector3("vSphericalL2_1", preScaledHarmonics.l2_1);
+                        ubo.updateVector3("vSphericalL20", preScaledHarmonics.l20);
+                        ubo.updateVector3("vSphericalL21", preScaledHarmonics.l21);
+                        ubo.updateVector3("vSphericalL22", preScaledHarmonics.l22);
+                    } else {
+                        ubo.updateFloat3("vSphericalX", polynomials.x.x, polynomials.x.y, polynomials.x.z);
+                        ubo.updateFloat3("vSphericalY", polynomials.y.x, polynomials.y.y, polynomials.y.z);
+                        ubo.updateFloat3("vSphericalZ", polynomials.z.x, polynomials.z.y, polynomials.z.z);
+                        ubo.updateFloat3("vSphericalXX_ZZ", polynomials.xx.x - polynomials.zz.x, polynomials.xx.y - polynomials.zz.y, polynomials.xx.z - polynomials.zz.z);
+                        ubo.updateFloat3("vSphericalYY_ZZ", polynomials.yy.x - polynomials.zz.x, polynomials.yy.y - polynomials.zz.y, polynomials.yy.z - polynomials.zz.z);
+                        ubo.updateFloat3("vSphericalZZ", polynomials.zz.x, polynomials.zz.y, polynomials.zz.z);
+                        ubo.updateFloat3("vSphericalXY", polynomials.xy.x, polynomials.xy.y, polynomials.xy.z);
+                        ubo.updateFloat3("vSphericalYZ", polynomials.yz.x, polynomials.yz.y, polynomials.yz.z);
+                        ubo.updateFloat3("vSphericalZX", polynomials.zx.x, polynomials.zx.y, polynomials.zx.z);
+                    }
+                }
+            } else if (usePBR) {
+                // If we're using an irradiance map with a dominant direction assigned, set it.
+                if (defines.USEIRRADIANCEMAP && defines.USE_IRRADIANCE_DOMINANT_DIRECTION && reflectionTexture.irradianceTexture) {
+                    ubo.updateVector3("vReflectionDominantDirection", reflectionTexture.irradianceTexture!._dominantDirection!);
+                }
+            }
+
+            if (supportTextureInfo) {
+                ubo.updateFloat3("vReflectionMicrosurfaceInfos", reflectionTexture.getSize().width, reflectionTexture.lodGenerationScale, reflectionTexture.lodGenerationOffset);
+            }
+        }
+    }
+    if (useColor) {
+        ubo.updateColor3("vReflectionColor", reflectionColor);
+    }
+}
+
+/**
+ * Update parameters for IBL
+ * @param scene The scene
+ * @param defines The list of shader defines for the material
+ * @param ubo The uniform buffer to update
+ * @param reflectionTexture The IBL texture
+ * @param realTimeFiltering Whether realtime filtering of IBL texture is being used
+ */
+export function BindIBLSamplers(scene: Scene, defines: any, ubo: UniformBuffer, reflectionTexture: Nullable<BaseTexture> = null, realTimeFiltering: boolean = false): void {
+    if (reflectionTexture && MaterialFlags.ReflectionTextureEnabled) {
+        if (defines.LODBASEDMICROSFURACE) {
+            ubo.setTexture("reflectionSampler", reflectionTexture);
+        } else {
+            ubo.setTexture("reflectionSampler", reflectionTexture._lodTextureMid || reflectionTexture);
+            ubo.setTexture("reflectionSamplerLow", reflectionTexture._lodTextureLow || reflectionTexture);
+            ubo.setTexture("reflectionSamplerHigh", reflectionTexture._lodTextureHigh || reflectionTexture);
+        }
+
+        if (defines.USEIRRADIANCEMAP) {
+            ubo.setTexture("irradianceSampler", reflectionTexture.irradianceTexture);
+        }
+
+        //if realtime filtering and using CDF maps, set them.
+        const cdfGenerator = scene.iblCdfGenerator;
+        if (realTimeFiltering && cdfGenerator) {
+            ubo.setTexture("icdfSampler", cdfGenerator.getIcdfTexture());
+        }
+    }
+}
+
+/**
  * Helps preparing the defines values about the UVs in used in the effect.
  * UVs are shared as much as we can across channels in the shaders.
  * @param texture The texture we are preparing the UVs for
@@ -287,7 +434,7 @@ export function PrepareAttributesForBakedVertexAnimation(attribs: string[], mesh
 }
 
 // Copies the bones transformation matrices into the target array and returns the target's reference
-function _CopyBonesTransformationMatrices(source: Float32Array, target: Float32Array): Float32Array {
+function CopyBonesTransformationMatrices(source: Float32Array, target: Float32Array): Float32Array {
     target.set(source);
 
     return target;
@@ -310,10 +457,10 @@ export function BindBonesParameters(mesh?: AbstractMesh, effect?: Effect, prePas
     if (mesh.useBones && mesh.computeBonesUsingShaders && mesh.skeleton) {
         const skeleton = mesh.skeleton;
 
-        if (skeleton.isUsingTextureForMatrices && effect.getUniformIndex("boneTextureWidth") > -1) {
+        if (skeleton.isUsingTextureForMatrices && effect.getUniformIndex("boneTextureInfo") > -1) {
             const boneTexture = skeleton.getTransformMatrixTexture(mesh);
             effect.setTexture("boneSampler", boneTexture);
-            effect.setFloat("boneTextureWidth", 4.0 * (skeleton.bones.length + 1));
+            effect.setFloat2("boneTextureInfo", skeleton._textureWidth, skeleton._textureHeight);
         } else {
             const matrices = skeleton.getTransformMatrices(mesh);
 
@@ -324,7 +471,7 @@ export function BindBonesParameters(mesh?: AbstractMesh, effect?: Effect, prePas
                         prePassConfiguration.previousBones[mesh.uniqueId] = matrices.slice();
                     }
                     effect.setMatrices("mPreviousBones", prePassConfiguration.previousBones[mesh.uniqueId]);
-                    _CopyBonesTransformationMatrices(matrices, prePassConfiguration.previousBones[mesh.uniqueId]);
+                    CopyBonesTransformationMatrices(matrices, prePassConfiguration.previousBones[mesh.uniqueId]);
                 }
             }
         }
@@ -352,6 +499,74 @@ export function BindLightProperties(light: Light, effect: Effect, lightIndex: nu
  */
 export function BindLight(light: Light, lightIndex: number, scene: Scene, effect: Effect, useSpecular: boolean, receiveShadows = true): void {
     light._bindLight(lightIndex, scene, effect, useSpecular, receiveShadows);
+}
+
+/**
+ * Uniform buffers the vertex stage binds in addition to the per-light ones: Scene, Mesh, Material and
+ * LeftOver. Used to work out how many lights still fit within the device's per-stage uniform buffer limit.
+ *
+ * LeftOver is the buffer WebGPU's shader processor synthesises for uniforms declared outside of a uniform
+ * block; it is given both vertex and fragment visibility as soon as any such uniform exists in either stage,
+ * which is the case for virtually every material (per-light shadow matrices, logarithmicDepthConstant,
+ * vClipPlane and so on).
+ * It is counted unconditionally: reserving one buffer too many merely costs a light in the rare shader that
+ * has no leftover uniforms, whereas reserving one too few brings back the black screen this guards against.
+ */
+const _NonLightVertexUniformBufferCount = 4;
+
+/** Light counts already warned about, per engine, so the warning is emitted once. */
+const _LightBudgetWarnedEngines = new WeakMap<AbstractEngine, Set<number>>();
+
+/**
+ * Returns the number of simultaneous lights the engine can actually render, which may be lower than the
+ * requested maximum.
+ *
+ * Engines that declare one uniform buffer per light in the vertex shader (WebGPU, through
+ * lightVxUboDeclaration) are bounded by maxUniformBuffersPerShaderStage: past that limit every pipeline
+ * creation is rejected by the WebGPU validator and nothing renders at all, with only a CreateBindGroupLayout
+ * validation error to go on. maxUniformBuffersPerShaderStage is 12 both as the WebGPU spec default and as
+ * the maximum a D3D12 adapter reports, so it cannot be raised through requiredLimits either.
+ * @param scene The scene that will be rendered
+ * @param maxSimultaneousLights The requested maximum number of simultaneous lights
+ * @returns The number of simultaneous lights supported, clamped to the engine's capabilities
+ */
+export function GetSupportedSimultaneousLights(scene: Scene, maxSimultaneousLights: number): number {
+    const maxUniformBuffersPerShaderStage = scene.getEngine().getCaps().maxUniformBuffersPerShaderStage;
+
+    // Engines that do not report the limit (WebGL, native) do not enforce it: leave the count untouched.
+    // Tested against null rather than for truthiness so that a limit of 0, however unlikely, still clamps.
+    if (maxUniformBuffersPerShaderStage == null) {
+        return maxSimultaneousLights;
+    }
+
+    // Keep at least one light: a scene lit by a single light is far more useful than an unlit one, and it
+    // matches what the device can do even with an unusually low reported limit.
+    const supported = Math.max(maxUniformBuffersPerShaderStage - _NonLightVertexUniformBufferCount, 1);
+
+    return Math.min(maxSimultaneousLights, supported);
+}
+
+function WarnAboutClampedLights(engine: AbstractEngine, requested: number, supported: number, lightsInUse: number): void {
+    let warned = _LightBudgetWarnedEngines.get(engine);
+    if (!warned) {
+        warned = new Set<number>();
+        _LightBudgetWarnedEngines.set(engine, warned);
+    }
+    if (warned.has(lightsInUse)) {
+        return;
+    }
+    warned.add(lightsInUse);
+
+    // Report the lights actually affecting the mesh, not maxSimultaneousLights: the per-light uniform buffers
+    // are declared per light in use, so a very high cap on a mesh with fewer lights would overstate the cost.
+    Logger.Warn(
+        `maxSimultaneousLights is ${requested} but this engine supports at most ${supported} simultaneous lights. ` +
+            `Each light declares its own uniform buffer in the vertex shader, so the ${lightsInUse} lights affecting this mesh plus ` +
+            `the scene, mesh, material and leftover buffers would need ${lightsInUse + _NonLightVertexUniformBufferCount} uniform buffers, over ` +
+            `the device limit of ${engine.getCaps().maxUniformBuffersPerShaderStage} per shader stage. The light count has been clamped ` +
+            `to ${supported}, so the extra lights will not contribute to the render. Set maxSimultaneousLights to ${supported} or less ` +
+            `to silence this warning.`
+    );
 }
 
 /**
@@ -452,7 +667,7 @@ export function HandleFallbacksForShadows(defines: any, fallbacks: EffectFallbac
             }
         }
     }
-    return lightFallbackRank++;
+    return lightFallbackRank;
 }
 
 /**
@@ -475,6 +690,9 @@ export function GetFogState(mesh: AbstractMesh, scene: Scene) {
  * @param alphaTest defines if alpha testing has to be turned on
  * @param defines defines the current list of defines
  * @param applyDecalAfterDetail Defines if the decal is applied after or before the detail
+ * @param useVertexPulling Defines if vertex pulling is used
+ * @param renderingMesh The mesh used for rendering
+ * @param setVertexOutputInvariant Defines if the vertex output should be invariant
  */
 export function PrepareDefinesForMisc(
     mesh: AbstractMesh,
@@ -484,7 +702,10 @@ export function PrepareDefinesForMisc(
     fogEnabled: boolean,
     alphaTest: boolean,
     defines: any,
-    applyDecalAfterDetail: boolean = false
+    applyDecalAfterDetail: boolean = false,
+    useVertexPulling: boolean = false,
+    renderingMesh?: AbstractMesh,
+    setVertexOutputInvariant?: boolean
 ): void {
     if (defines._areMiscDirty) {
         defines["LOGARITHMICDEPTH"] = useLogarithmicDepth;
@@ -493,7 +714,42 @@ export function PrepareDefinesForMisc(
         defines["NONUNIFORMSCALING"] = mesh.nonUniformScaling;
         defines["ALPHATEST"] = alphaTest;
         defines["DECAL_AFTER_DETAIL"] = applyDecalAfterDetail;
+        defines["USE_VERTEX_PULLING"] = useVertexPulling;
+        defines["RIGHT_HANDED"] = scene.useRightHandedSystem;
+
+        const indexBuffer = renderingMesh?.geometry?.getIndexBuffer();
+        const isUnIndexed = renderingMesh ? (renderingMesh as any).isUnIndexed : false;
+
+        defines["VERTEX_PULLING_USE_INDEX_BUFFER"] = !!indexBuffer && !isUnIndexed;
+        defines["VERTEX_PULLING_INDEX_BUFFER_32BITS"] = indexBuffer && !isUnIndexed ? indexBuffer.is32Bits : false;
+
+        defines["VERTEXOUTPUT_INVARIANT"] = !!setVertexOutputInvariant;
     }
+}
+
+/**
+ * Checks whether the texture resources used by the lights that will affect the given mesh are ready.
+ * This mirrors the light iteration performed by {@link PrepareDefinesForLights} and {@link BindLights}:
+ * it only considers lights that can affect the mesh (already filtered into `mesh.lightSources`)
+ * and respects the material's `maxSimultaneousLights` cap and the `disableLighting` flag.
+ * @param scene The scene the mesh belongs to
+ * @param mesh The mesh to check
+ * @param maxSimultaneousLights The material's max simultaneous lights cap
+ * @param disableLighting Whether lighting is disabled for the material
+ * @returns true if all affecting lights report their textures are ready
+ */
+export function AreLightsTexturesReady(scene: Scene, mesh: AbstractMesh, maxSimultaneousLights: number, disableLighting = false): boolean {
+    if (!scene.lightsEnabled || disableLighting) {
+        return true;
+    }
+    const lights = mesh.lightSources;
+    const count = Math.min(lights.length, maxSimultaneousLights);
+    for (let i = 0; i < count; i++) {
+        if (!lights[i].areLightTexturesReady()) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /**
@@ -511,6 +767,11 @@ export function PrepareDefinesForLights(scene: Scene, mesh: AbstractMesh, define
         return defines._needNormals;
     }
 
+    // Some engines cannot render as many lights as requested (see GetSupportedSimultaneousLights). Clamp the
+    // count so the scene renders with fewer lights, rather than failing pipeline creation and rendering nothing.
+    const requestedSimultaneousLights = maxSimultaneousLights;
+    maxSimultaneousLights = GetSupportedSimultaneousLights(scene, maxSimultaneousLights);
+
     let lightIndex = 0;
     const state = {
         needNormals: defines._needNormals, // prevents overriding previous reflection or other needs for normals
@@ -521,6 +782,12 @@ export function PrepareDefinesForLights(scene: Scene, mesh: AbstractMesh, define
     };
 
     if (scene.lightsEnabled && !disableLighting) {
+        // Only worth telling the user about the clamp when lights are actually being dropped because of it:
+        // the per-light uniform buffers are declared per light in use, not per maxSimultaneousLights.
+        if (mesh.lightSources.length > maxSimultaneousLights && maxSimultaneousLights < requestedSimultaneousLights) {
+            WarnAboutClampedLights(scene.getEngine(), requestedSimultaneousLights, maxSimultaneousLights, Math.min(mesh.lightSources.length, requestedSimultaneousLights));
+        }
+
         for (const light of mesh.lightSources) {
             PrepareDefinesForLight(scene, mesh, light, lightIndex, defines, specularSupported, state);
 
@@ -535,7 +802,9 @@ export function PrepareDefinesForLights(scene: Scene, mesh: AbstractMesh, define
     defines["SHADOWS"] = state.shadowEnabled;
 
     // Resetting all other lights if any
-    for (let index = lightIndex; index < maxSimultaneousLights; index++) {
+    const maxLightCount = Math.max(maxSimultaneousLights, defines["MAXLIGHTCOUNT"] || 0);
+
+    for (let index = lightIndex; index < maxLightCount; index++) {
         if (defines["LIGHT" + index] !== undefined) {
             defines["LIGHT" + index] = false;
             defines["HEMILIGHT" + index] = false;
@@ -543,6 +812,7 @@ export function PrepareDefinesForLights(scene: Scene, mesh: AbstractMesh, define
             defines["DIRLIGHT" + index] = false;
             defines["SPOTLIGHT" + index] = false;
             defines["AREALIGHT" + index] = false;
+            defines["CLUSTLIGHT" + index] = false;
             defines["SHADOW" + index] = false;
             defines["SHADOWCSM" + index] = false;
             defines["SHADOWCSMDEBUG" + index] = false;
@@ -560,6 +830,8 @@ export function PrepareDefinesForLights(scene: Scene, mesh: AbstractMesh, define
             defines["SHADOWMEDIUMQUALITY" + index] = false;
         }
     }
+    defines["LIGHTCOUNT"] = lightIndex;
+    defines["MAXLIGHTCOUNT"] = maxSimultaneousLights;
 
     const caps = scene.getEngine().getCaps();
 
@@ -576,6 +848,145 @@ export function PrepareDefinesForLights(scene: Scene, mesh: AbstractMesh, define
     }
 
     return state.needNormals;
+}
+
+/**
+ * Prepare defines relating to IBL logic.
+ * @param scene The scene
+ * @param reflectionTexture The texture to use for IBL
+ * @param defines The defines to update
+ * @param realTimeFiltering Whether realtime filting of IBL texture is being used
+ * @param realTimeFilteringQuality The quality of realtime filtering
+ * @param forceSHInVertex Whether the SH are handled in the vertex shader
+ * @returns true if the defines were updated
+ */
+export function PrepareDefinesForIBL(
+    scene: Scene,
+    reflectionTexture: Nullable<BaseTexture>,
+    defines: any,
+    realTimeFiltering: boolean = false,
+    realTimeFilteringQuality: number = Constants.TEXTURE_FILTERING_QUALITY_LOW,
+    forceSHInVertex: boolean = false
+): boolean {
+    if (reflectionTexture && MaterialFlags.ReflectionTextureEnabled) {
+        if (!reflectionTexture.isReadyOrNotBlocking()) {
+            return false;
+        }
+        defines._needNormals = true;
+        defines.REFLECTION = true;
+        defines.GAMMAREFLECTION = reflectionTexture.gammaSpace;
+        defines.RGBDREFLECTION = reflectionTexture.isRGBD;
+        defines.LODINREFLECTIONALPHA = reflectionTexture.lodLevelInAlpha;
+        defines.LINEARSPECULARREFLECTION = reflectionTexture.linearSpecularLOD;
+        defines.USEIRRADIANCEMAP = false;
+        defines.LODBASEDMICROSFURACE = scene.getEngine().getCaps().textureLOD;
+
+        const engine = scene.getEngine();
+        if (realTimeFiltering && realTimeFilteringQuality > 0) {
+            defines.NUM_SAMPLES = "" + realTimeFilteringQuality;
+            if (engine._features.needTypeSuffixInShaderConstants) {
+                defines.NUM_SAMPLES = defines.NUM_SAMPLES + "u";
+            }
+
+            defines.REALTIME_FILTERING = true;
+            if (scene.iblCdfGenerator) {
+                defines.IBL_CDF_FILTERING = true;
+            }
+        } else {
+            defines.REALTIME_FILTERING = false;
+        }
+
+        defines.INVERTCUBICMAP = reflectionTexture.coordinatesMode === Constants.TEXTURE_INVCUBIC_MODE;
+        defines.REFLECTIONMAP_3D = reflectionTexture.isCube;
+        defines.REFLECTIONMAP_OPPOSITEZ = defines.REFLECTIONMAP_3D && scene.useRightHandedSystem ? !reflectionTexture.invertZ : reflectionTexture.invertZ;
+
+        defines.REFLECTIONMAP_CUBIC = false;
+        defines.REFLECTIONMAP_EXPLICIT = false;
+        defines.REFLECTIONMAP_PLANAR = false;
+        defines.REFLECTIONMAP_PROJECTION = false;
+        defines.REFLECTIONMAP_SKYBOX = false;
+        defines.REFLECTIONMAP_SPHERICAL = false;
+        defines.REFLECTIONMAP_EQUIRECTANGULAR = false;
+        defines.REFLECTIONMAP_EQUIRECTANGULAR_FIXED = false;
+        defines.REFLECTIONMAP_MIRROREDEQUIRECTANGULAR_FIXED = false;
+
+        switch (reflectionTexture.coordinatesMode) {
+            case Constants.TEXTURE_EXPLICIT_MODE:
+                defines.REFLECTIONMAP_EXPLICIT = true;
+                break;
+            case Constants.TEXTURE_PLANAR_MODE:
+                defines.REFLECTIONMAP_PLANAR = true;
+                break;
+            case Constants.TEXTURE_PROJECTION_MODE:
+                defines.REFLECTIONMAP_PROJECTION = true;
+                break;
+            case Constants.TEXTURE_SKYBOX_MODE:
+                defines.REFLECTIONMAP_SKYBOX = true;
+                break;
+            case Constants.TEXTURE_SPHERICAL_MODE:
+                defines.REFLECTIONMAP_SPHERICAL = true;
+                break;
+            case Constants.TEXTURE_EQUIRECTANGULAR_MODE:
+                defines.REFLECTIONMAP_EQUIRECTANGULAR = true;
+                break;
+            case Constants.TEXTURE_FIXED_EQUIRECTANGULAR_MODE:
+                defines.REFLECTIONMAP_EQUIRECTANGULAR_FIXED = true;
+                break;
+            case Constants.TEXTURE_FIXED_EQUIRECTANGULAR_MIRRORED_MODE:
+                defines.REFLECTIONMAP_MIRROREDEQUIRECTANGULAR_FIXED = true;
+                break;
+            case Constants.TEXTURE_CUBIC_MODE:
+            case Constants.TEXTURE_INVCUBIC_MODE:
+            default:
+                defines.REFLECTIONMAP_CUBIC = true;
+                defines.USE_LOCAL_REFLECTIONMAP_CUBIC = (<any>reflectionTexture).boundingBoxSize ? true : false;
+                break;
+        }
+
+        if (reflectionTexture.coordinatesMode !== Constants.TEXTURE_SKYBOX_MODE) {
+            if (reflectionTexture.irradianceTexture) {
+                defines.USEIRRADIANCEMAP = true;
+                defines.USESPHERICALFROMREFLECTIONMAP = false;
+                defines.USESPHERICALINVERTEX = false;
+                if (reflectionTexture.irradianceTexture._dominantDirection) {
+                    defines.USE_IRRADIANCE_DOMINANT_DIRECTION = true;
+                } else {
+                    defines.USE_IRRADIANCE_DOMINANT_DIRECTION = false;
+                }
+            }
+            // Assume using spherical polynomial if the reflection texture is a cube map
+            else if (reflectionTexture.isCube) {
+                defines.USESPHERICALFROMREFLECTIONMAP = true;
+                defines.USEIRRADIANCEMAP = false;
+                defines.USE_IRRADIANCE_DOMINANT_DIRECTION = false;
+                defines.USESPHERICALINVERTEX = forceSHInVertex;
+            }
+        }
+    } else {
+        defines.REFLECTION = false;
+        defines.REFLECTIONMAP_3D = false;
+        defines.REFLECTIONMAP_SPHERICAL = false;
+        defines.REFLECTIONMAP_PLANAR = false;
+        defines.REFLECTIONMAP_CUBIC = false;
+        defines.USE_LOCAL_REFLECTIONMAP_CUBIC = false;
+        defines.REFLECTIONMAP_PROJECTION = false;
+        defines.REFLECTIONMAP_SKYBOX = false;
+        defines.REFLECTIONMAP_EXPLICIT = false;
+        defines.REFLECTIONMAP_EQUIRECTANGULAR = false;
+        defines.REFLECTIONMAP_EQUIRECTANGULAR_FIXED = false;
+        defines.REFLECTIONMAP_MIRROREDEQUIRECTANGULAR_FIXED = false;
+        defines.INVERTCUBICMAP = false;
+        defines.USESPHERICALFROMREFLECTIONMAP = false;
+        defines.USEIRRADIANCEMAP = false;
+        defines.USE_IRRADIANCE_DOMINANT_DIRECTION = false;
+        defines.USESPHERICALINVERTEX = false;
+        defines.REFLECTIONMAP_OPPOSITEZ = false;
+        defines.LODINREFLECTIONALPHA = false;
+        defines.GAMMAREFLECTION = false;
+        defines.RGBDREFLECTION = false;
+        defines.LINEARSPECULARREFLECTION = false;
+    }
+    return true;
 }
 
 /**
@@ -621,6 +1032,7 @@ export function PrepareDefinesForLight(
     defines["POINTLIGHT" + lightIndex] = false;
     defines["DIRLIGHT" + lightIndex] = false;
     defines["AREALIGHT" + lightIndex] = false;
+    defines["CLUSTLIGHT" + lightIndex] = false;
 
     light.prepareLightSpecificDefines(defines, lightIndex);
 
@@ -708,7 +1120,7 @@ export function PrepareDefinesForFrameBoundValues(
     let changed = PrepareDefinesForCamera(scene, defines);
 
     if (useClipPlane !== false) {
-        changed = prepareDefinesForClipPlanes(material, scene, defines);
+        changed = PrepareDefinesForClipPlanes(material, scene, defines);
     }
 
     if (defines["DEPTHPREPASS"] !== !engine.getColorWrite()) {
@@ -731,6 +1143,19 @@ export function PrepareDefinesForFrameBoundValues(
     }
 }
 
+// Sizing the bone-uniform budget reserves room for the rest of the vertex stage (base uniforms +
+// plugins + clip planes), mirroring GetGaussianSplattingMaxPartCount's reserve. Multiview duplicates
+// the per-eye view/projection, so it reserves more.
+const _BoneUniformBaseReserve = 40;
+const _BoneUniformMultiviewReserve = 64;
+// PrepareDefinesForBones is on the defines-evaluation hot path, so the budget diagnostic only
+// re-evaluates when its inputs change for a skeleton: the WeakMap stores the last-seen signature
+// (bone count + multiview bit) and the steady-state cost is one lookup plus an integer compare.
+const _BoneUniformBudgetCheckedSignature = new WeakMap<object, number>();
+// The diagnostic logs once PER SKELETON: its message varies by skeleton/bone-count/caps/multiview,
+// so Logger's per-message limit would not dedupe it. Weak collections let disposed skeletons be GC'd.
+const _BoneUniformBudgetWarnedSkeletons = new WeakSet<object>();
+
 /**
  * Prepares the defines for bones
  * @param mesh The mesh containing the geometry data we will draw
@@ -748,10 +1173,45 @@ export function PrepareDefinesForBones(mesh: AbstractMesh, defines: any) {
             defines["BonesPerMesh"] = mesh.skeleton.bones.length + 1;
             defines["BONETEXTURE"] = materialSupportsBoneTexture ? false : undefined;
 
-            const prePassRenderer = mesh.getScene().prePassRenderer;
+            const scene = mesh.getScene();
+            const prePassRenderer = scene.prePassRenderer;
             if (prePassRenderer && prePassRenderer.enabled) {
                 const nonExcluded = prePassRenderer.excludedSkinnedMesh.indexOf(mesh) === -1;
                 defines["BONES_VELOCITY_ENABLED"] = nonExcluded;
+            }
+
+            // Bones stored as vertex uniforms cost one mat4 (4 vectors) each, drawn from the same
+            // maxVertexUniformVectors budget as the rest of the vertex stage. Some drivers fail SILENTLY
+            // when a program exceeds that budget — the skinned mesh just never renders, with no error or
+            // warning (see Babylon's "A Mysterious Case of Skinned Mesh Disappearances"). Multiview is the
+            // common trigger: it duplicates per-eye matrices and adds driver overhead, shrinking the
+            // practical budget below what the device reports.
+            //
+            // Hot-path note: everything below the signature gate runs only when the inputs change for
+            // this skeleton (bone count or MULTIVIEW — already set on the defines by
+            // PrepareDefinesForFrameBoundValues, which materials run before the attributes/bones
+            // prepare). Steady-state cost: one WeakMap lookup and an integer compare.
+            const isMultiview = defines["MULTIVIEW"] === true;
+            const signature = defines["BonesPerMesh"] * 2 + (isMultiview ? 1 : 0);
+            if (_BoneUniformBudgetCheckedSignature.get(mesh.skeleton) !== signature) {
+                _BoneUniformBudgetCheckedSignature.set(mesh.skeleton, signature);
+                const maxVertexUniformVectors = scene.getEngine().getCaps().maxVertexUniformVectors;
+                if (maxVertexUniformVectors && !_BoneUniformBudgetWarnedSkeletons.has(mesh.skeleton)) {
+                    const boneUniformVectors = defines["BonesPerMesh"] * 4;
+                    const reservedVertexUniforms = isMultiview ? _BoneUniformMultiviewReserve : _BoneUniformBaseReserve;
+                    const available = Math.max(maxVertexUniformVectors - reservedVertexUniforms, 0);
+                    // Overflow the budget outright, or — under multiview, where the practical budget is
+                    // smaller than reported — merely dominate it (bones alone are a third or more of nominal).
+                    if (boneUniformVectors > available || (isMultiview && boneUniformVectors * 3 > maxVertexUniformVectors)) {
+                        _BoneUniformBudgetWarnedSkeletons.add(mesh.skeleton);
+                        Logger.Warn(
+                            `Skeleton "${mesh.skeleton.name}": ${mesh.skeleton.bones.length} bones stored as vertex uniforms use ` +
+                                `${boneUniformVectors} of ~${available} usable uniform vectors${isMultiview ? " (multiview)" : ""} on a ` +
+                                `device reporting ${maxVertexUniformVectors}. This can exceed the GPU vertex-uniform limit and make the ` +
+                                `mesh silently fail to render. Set skeleton.useTextureToStoreBoneMatrices = true to store bone matrices in a texture.`
+                        );
+                    }
+                }
             }
         }
     } else {
@@ -902,6 +1362,7 @@ export function PrepareDefinesForMultiview(scene: Scene, defines: any) {
  * @param defines The defines to update
  * @param needAlphaBlending Determines if the material needs alpha blending
  */
+// eslint-disable-next-line @typescript-eslint/naming-convention
 export function PrepareDefinesForOIT(scene: Scene, defines: any, needAlphaBlending: boolean) {
     const previousDefine = defines.ORDER_INDEPENDENT_TRANSPARENCY;
     const previousDefine16Bits = defines.ORDER_INDEPENDENT_TRANSPARENCY_16BITS;
@@ -954,9 +1415,9 @@ export function PrepareDefinesForPrePass(scene: Scene, defines: any, canRenderTo
             index: "PREPASS_REFLECTIVITY_INDEX",
         },
         {
-            type: Constants.PREPASS_IRRADIANCE_TEXTURE_TYPE,
-            define: "PREPASS_IRRADIANCE",
-            index: "PREPASS_IRRADIANCE_INDEX",
+            type: Constants.PREPASS_IRRADIANCE_LEGACY_TEXTURE_TYPE,
+            define: "PREPASS_IRRADIANCE_LEGACY",
+            index: "PREPASS_IRRADIANCE_LEGACY_INDEX",
         },
         {
             type: Constants.PREPASS_ALBEDO_SQRT_TEXTURE_TYPE,
@@ -982,6 +1443,11 @@ export function PrepareDefinesForPrePass(scene: Scene, defines: any, canRenderTo
             type: Constants.PREPASS_WORLD_NORMAL_TEXTURE_TYPE,
             define: "PREPASS_WORLD_NORMAL",
             index: "PREPASS_WORLD_NORMAL_INDEX",
+        },
+        {
+            type: Constants.PREPASS_IRRADIANCE_TEXTURE_TYPE,
+            define: "PREPASS_IRRADIANCE",
+            index: "PREPASS_IRRADIANCE_INDEX",
         },
     ];
 
@@ -1048,6 +1514,9 @@ export function PrepareDefinesForCamera(scene: Scene, defines: any): boolean {
  * @param uniformBuffersList defines an optional list of uniform buffers
  * @param updateOnlyBuffersList True to only update the uniformBuffersList array
  * @param iesLightTexture defines if IES texture must be used
+ * @param clusteredLightTextures defines if the clustered light textures must be used
+ * @param rectAreaLightTexture defines if rect area light is using a emission texture.
+ * @param clusteredLightStorageBuffer defines if the clustered light tile mask uses a storage buffer instead of a texture
  */
 export function PrepareUniformsAndSamplersForLight(
     lightIndex: number,
@@ -1056,7 +1525,10 @@ export function PrepareUniformsAndSamplersForLight(
     projectedLightTexture?: any,
     uniformBuffersList: Nullable<string[]> = null,
     updateOnlyBuffersList = false,
-    iesLightTexture = false
+    iesLightTexture = false,
+    clusteredLightTextures = false,
+    rectAreaLightTexture = false,
+    clusteredLightStorageBuffer = false
 ) {
     if (uniformBuffersList) {
         uniformBuffersList.push("Light" + lightIndex);
@@ -1075,6 +1547,8 @@ export function PrepareUniformsAndSamplersForLight(
         "vLightHeight" + lightIndex,
         "vLightFalloff" + lightIndex,
         "vLightGround" + lightIndex,
+        "vSliceData" + lightIndex,
+        "vSliceRanges" + lightIndex,
         "lightMatrix" + lightIndex,
         "shadowsInfo" + lightIndex,
         "depthValues" + lightIndex
@@ -1099,6 +1573,60 @@ export function PrepareUniformsAndSamplersForLight(
     if (iesLightTexture) {
         samplersList.push("iesLightTexture" + lightIndex);
     }
+    if (rectAreaLightTexture) {
+        samplersList.push("rectAreaLightEmissionTexture" + lightIndex);
+    }
+    if (clusteredLightTextures) {
+        samplersList.push("lightDataTexture" + lightIndex);
+        if (!clusteredLightStorageBuffer) {
+            samplersList.push("tileMaskTexture" + lightIndex);
+        }
+    }
+}
+
+/**
+ * Append uniforms and samplers related to IBL to the provided lists
+ * @param uniformsList The list of uniforms to append to
+ * @param samplersList The list of samplers to append to
+ * @param useSH Whether to include spherical harmonics uniforms
+ */
+export function PrepareUniformsAndSamplersForIBL(uniformsList: string[], samplersList: string[], useSH: boolean): void {
+    const iblUniforms = [
+        "vReflectionMicrosurfaceInfos",
+        "vReflectionDominantDirection",
+        "reflectionMatrix",
+        "vReflectionInfos",
+        "vReflectionPosition",
+        "vReflectionSize",
+        "vReflectionColor",
+        "vReflectionFilteringInfo",
+    ];
+    if (useSH) {
+        iblUniforms.push(
+            "vSphericalX",
+            "vSphericalY",
+            "vSphericalZ",
+            "vSphericalXX_ZZ",
+            "vSphericalYY_ZZ",
+            "vSphericalZZ",
+            "vSphericalXY",
+            "vSphericalYZ",
+            "vSphericalZX",
+            "vSphericalL00",
+            "vSphericalL1_1",
+            "vSphericalL10",
+            "vSphericalL11",
+            "vSphericalL2_2",
+            "vSphericalL2_1",
+            "vSphericalL20",
+            "vSphericalL21",
+            "vSphericalL22"
+        );
+    }
+    uniformsList.push(...iblUniforms);
+
+    const iblSamplers = ["reflectionSampler", "reflectionSamplerLow", "reflectionSamplerHigh", "irradianceSampler", "icdfSampler"];
+    samplersList.push(...iblSamplers);
 }
 
 /**
@@ -1111,6 +1639,7 @@ export function PrepareUniformsAndSamplersForLight(
 export function PrepareUniformsAndSamplersList(uniformsListOrOptions: string[] | IEffectCreationOptions, samplersList?: string[], defines?: any, maxSimultaneousLights = 4): void {
     let uniformsList: string[];
     let uniformBuffersList: string[] | undefined;
+    let shaderLanguage: Nullable<ShaderLanguage> = null;
 
     if ((<IEffectCreationOptions>uniformsListOrOptions).uniformsNames) {
         const options = <IEffectCreationOptions>uniformsListOrOptions;
@@ -1119,6 +1648,7 @@ export function PrepareUniformsAndSamplersList(uniformsListOrOptions: string[] |
         samplersList = options.samplers;
         defines = options.defines;
         maxSimultaneousLights = options.maxSimultaneousLights || 0;
+        shaderLanguage = options.shaderLanguage ?? null;
     } else {
         uniformsList = <string[]>uniformsListOrOptions;
         if (!samplersList) {
@@ -1137,7 +1667,10 @@ export function PrepareUniformsAndSamplersList(uniformsListOrOptions: string[] |
             defines["PROJECTEDLIGHTTEXTURE" + lightIndex],
             uniformBuffersList,
             false,
-            defines["IESLIGHTTEXTURE" + lightIndex]
+            defines["IESLIGHTTEXTURE" + lightIndex],
+            defines["CLUSTLIGHT" + lightIndex],
+            defines["RECTAREALIGHTEMISSIONTEXTURE" + lightIndex],
+            shaderLanguage === ShaderLanguage.WGSL
         );
     }
 
@@ -1151,5 +1684,65 @@ export function PrepareUniformsAndSamplersList(uniformsListOrOptions: string[] |
         uniformsList.push("bakedVertexAnimationTextureSizeInverted");
         uniformsList.push("bakedVertexAnimationTime");
         samplersList.push("bakedVertexAnimationTexture");
+    }
+}
+
+/**
+ *
+ * @param ubo Add uniforms to UBO
+ * @param supportTextureInfo Add uniforms for texture info if true
+ * @param supportLocalProjection Add uniforms for local projection if true
+ * @param usePBR Add uniforms for IBL if true
+ * @param supportSH Add uniforms for spherical harmonics if true
+ * @param useColor Add uniforms for reflection color if true
+ */
+export function PrepareUniformLayoutForIBL(
+    ubo: UniformBuffer,
+    supportTextureInfo: boolean = false,
+    supportLocalProjection: boolean = false,
+    usePBR: boolean = false,
+    supportSH: boolean = false,
+    useColor: boolean = false
+): void {
+    ubo.addUniform("vReflectionInfos", 2);
+    ubo.addUniform("reflectionMatrix", 16);
+    if (supportTextureInfo) {
+        ubo.addUniform("vReflectionMicrosurfaceInfos", 3);
+    }
+
+    if (supportLocalProjection) {
+        ubo.addUniform("vReflectionPosition", 3);
+        ubo.addUniform("vReflectionSize", 3);
+    }
+
+    if (usePBR) {
+        ubo.addUniform("vReflectionFilteringInfo", 2);
+        ubo.addUniform("vReflectionDominantDirection", 3);
+    }
+
+    if (useColor) {
+        ubo.addUniform("vReflectionColor", 3);
+    }
+
+    if (supportSH) {
+        ubo.addUniform("vSphericalL00", 3);
+        ubo.addUniform("vSphericalL1_1", 3);
+        ubo.addUniform("vSphericalL10", 3);
+        ubo.addUniform("vSphericalL11", 3);
+        ubo.addUniform("vSphericalL2_2", 3);
+        ubo.addUniform("vSphericalL2_1", 3);
+        ubo.addUniform("vSphericalL20", 3);
+        ubo.addUniform("vSphericalL21", 3);
+        ubo.addUniform("vSphericalL22", 3);
+
+        ubo.addUniform("vSphericalX", 3);
+        ubo.addUniform("vSphericalY", 3);
+        ubo.addUniform("vSphericalZ", 3);
+        ubo.addUniform("vSphericalXX_ZZ", 3);
+        ubo.addUniform("vSphericalYY_ZZ", 3);
+        ubo.addUniform("vSphericalZZ", 3);
+        ubo.addUniform("vSphericalXY", 3);
+        ubo.addUniform("vSphericalYZ", 3);
+        ubo.addUniform("vSphericalZX", 3);
     }
 }

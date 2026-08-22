@@ -1,12 +1,12 @@
-import { Camera } from "../camera";
+import { Camera } from "../camera.pure";
 import { Viewport } from "../../Maths/math.viewport";
-import { PassPostProcess } from "../../PostProcesses/passPostProcess";
-import { StereoscopicInterlacePostProcessI } from "../../PostProcesses/stereoscopicInterlacePostProcess";
+import { PassPostProcess } from "../../PostProcesses/passPostProcess.pure";
+import { StereoscopicInterlacePostProcessI } from "../../PostProcesses/stereoscopicInterlacePostProcess.pure";
 
 /**
  * @internal
  */
-export function setStereoscopicRigMode(camera: Camera): void {
+export function _SetStereoscopicRigMode(camera: Camera): void {
     const isStereoscopicHoriz =
         camera.cameraRigMode === Camera.RIG_MODE_STEREOSCOPIC_SIDEBYSIDE_PARALLEL || camera.cameraRigMode === Camera.RIG_MODE_STEREOSCOPIC_SIDEBYSIDE_CROSSEYED;
     const isCrossEye = camera.cameraRigMode === Camera.RIG_MODE_STEREOSCOPIC_SIDEBYSIDE_CROSSEYED;

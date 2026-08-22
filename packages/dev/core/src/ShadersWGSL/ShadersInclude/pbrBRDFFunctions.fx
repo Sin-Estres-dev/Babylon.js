@@ -1,5 +1,15 @@
 // Constants
 #define FRESNEL_MAXIMUM_ON_ROUGH 0.25
+#define BRDF_DIFFUSE_MODEL_EON 0
+#define BRDF_DIFFUSE_MODEL_BURLEY 1
+#define BRDF_DIFFUSE_MODEL_LAMBERT 2
+#define BRDF_DIFFUSE_MODEL_LEGACY 3
+#define DIELECTRIC_SPECULAR_MODEL_GLTF 0
+#define DIELECTRIC_SPECULAR_MODEL_OPENPBR 1
+#define CONDUCTOR_SPECULAR_MODEL_GLTF 0
+#define CONDUCTOR_SPECULAR_MODEL_OPENPBR 1
+
+#if !defined(PBR_VERTEX_SHADER) && !defined(OPENPBR_VERTEX_SHADER)
 
 // ______________________________________________________________________
 //
@@ -11,6 +21,62 @@
     // http://advances.realtimerendering.com/s2018/Siggraph%202018%20HDRP%20talk_with%20notes.pdf
     fn getEnergyConservationFactor(specularEnvironmentR0: vec3f, environmentBrdf: vec3f) -> vec3f {
         return 1.0 + specularEnvironmentR0 * (1.0 / environmentBrdf.y - 1.0);
+    }
+#endif
+
+#if CONDUCTOR_SPECULAR_MODEL == CONDUCTOR_SPECULAR_MODEL_OPENPBR
+    const F82_COS_THETA_MAX: f32          = 0.142857143;
+    const F82_ONE_MINUS_CTM_POW5: f32     = 0.462664366;
+    const F82_ONE_MINUS_CTM_POW6: f32     = 0.396569457;
+    const F82_B_DENOMINATOR_RECIP: f32    = 17.6512785;
+    const BRDF_Z_SCALE: f32               = 16.0;
+
+    fn getF82Specular(NdotV: f32, F0: vec3f, edgeTint: vec3f, roughness: f32) -> vec3f {
+        // F82 specular model for metals
+        // https://academysoftwarefoundation.github.io/OpenPBR/index.html#model/basesubstrate/metal
+        let white_minus_F0: vec3f = vec3f(1.0f) - F0;
+        let b_numerator: vec3f = (F0 + white_minus_F0 * F82_ONE_MINUS_CTM_POW5) * (vec3f(1.0) - edgeTint);
+        let b: vec3f = b_numerator * F82_B_DENOMINATOR_RECIP;
+        let cos_theta: f32 = max(roughness, NdotV);
+        let one_minus_cos_theta: f32 = 1.0 - cos_theta;
+        let offset_from_F0: vec3f = (white_minus_F0 - b * cos_theta * one_minus_cos_theta) * pow(one_minus_cos_theta, 5.0f);
+        return clamp(F0 + offset_from_F0, vec3f(0.0f), vec3f(1.0f));
+    }
+
+    // Compute the b coefficient (F82 dip strength) from F0 and edge tint.
+    fn getF82B(F0: vec3f, edgeTint: vec3f) -> vec3f {
+        return (F0 + (vec3f(1.0) - F0) * F82_ONE_MINUS_CTM_POW5) * (vec3f(1.0) - edgeTint) * F82_B_DENOMINATOR_RECIP;
+    }
+
+    // F82 directional albedo:  E_F82 = (F90-F0)*brdf.x + F0*brdf.y - b*brdf.z
+    fn getF82DirectionalAlbedo(F0: vec3f, F90: vec3f, b: vec3f, environmentBrdf: vec3f) -> vec3f {
+        return (F90 - F0) * environmentBrdf.x + F0 * environmentBrdf.y - b * environmentBrdf.z;
+    }
+
+    // Cosine-weighted hemisphere average of F82 Fresnel (closed form).
+    //   F_avg = 2*∫₀¹ F82(t)·t dt = F0 + (1-F0)/21 - b/126
+    //   The b/126 comes from 2·Beta(3,7) = 2·Γ(3)Γ(7)/Γ(10) = 2/252 = 1/126.
+    fn getF82AverageFresnel(F0: vec3f, b: vec3f) -> vec3f {
+        return F0 + (vec3f(1.0) - F0) / 21.0 - b / 126.0;
+    }
+#endif
+
+#ifdef FUZZENVIRONMENTBRDF
+    fn getFuzzBRDFLookup(NdotV: f32, perceptualRoughness: f32) -> vec3f {
+        // Indexed on cos(theta) and roughness
+        let UV: vec2f = vec2f(perceptualRoughness, NdotV);
+
+        // We can find the scale and offset to apply to the specular value.
+        var brdfLookup: vec4f = textureSample(environmentFuzzBrdfSampler, environmentFuzzBrdfSamplerSampler, UV);
+
+        const RiRange: vec2f = vec2f(0.0f, 0.75f);
+        const ARange: vec2f = vec2f(0.005f, 0.88f);
+        const BRange: vec2f = vec2f(-0.18f, 0.002f);
+        brdfLookup.r = mix(ARange.x,  ARange.y,  brdfLookup.r);
+        brdfLookup.g = mix(BRange.x,  BRange.y,  brdfLookup.g);
+        brdfLookup.b = mix(RiRange.x, RiRange.y, brdfLookup.b);
+
+        return brdfLookup.rgb;
     }
 #endif
 
@@ -29,14 +95,9 @@
         return brdfLookup.rgb;
     }
 
-    fn getReflectanceFromBRDFWithEnvLookup(specularEnvironmentR0: vec3f, specularEnvironmentR90: vec3f, ior: f32, environmentBrdf: vec3f) -> vec3f {
+    fn getReflectanceFromBRDFWithEnvLookup(specularEnvironmentR0: vec3f, specularEnvironmentR90: vec3f, environmentBrdf: vec3f) -> vec3f {
         #ifdef BRDF_V_HEIGHT_CORRELATED
-            #ifdef METALLICWORKFLOW
-                // Scale the reflectance by the IOR for values less than 1.5
-                var reflectance: vec3f = (specularEnvironmentR90 - specularEnvironmentR0) * clamp(environmentBrdf.x * 2.0 * (ior - 1.0), 0.0, 1.0) + specularEnvironmentR0 * environmentBrdf.y;
-            #else
-                var reflectance: vec3f = (specularEnvironmentR90 - specularEnvironmentR0) * environmentBrdf.x + specularEnvironmentR0 * environmentBrdf.y;
-            #endif
+            var reflectance: vec3f = (specularEnvironmentR90 - specularEnvironmentR0) * environmentBrdf.x + specularEnvironmentR0 * environmentBrdf.y;
             // Simplification if F90 = 1 var reflectance: vec3f = (specularEnvironmentR90 - specularEnvironmentR0) * environmentBrdf.xxx + specularEnvironmentR0 * environmentBrdf.yyy;
         #else
             var reflectance: vec3f = specularEnvironmentR0 * environmentBrdf.x + specularEnvironmentR90 * environmentBrdf.y;
@@ -220,8 +281,20 @@ fn evalIridescence(outsideIOR: f32, eta2: f32, cosTheta1: f32, thinFilmThickness
     // Second interface
     var baseIOR: vec3f = getIORTfromAirToSurfaceR0(clamp(baseF0, vec3f(0.0), vec3f(0.9999))); // guard against 1.0
     var R1: vec3f = getR0fromIORsVec3(baseIOR, iridescenceIOR);
-    var R23: vec3f = fresnelSchlickGGXVec3(cosTheta2, R1,  vec3f(1.));
-    var phi23: vec3f =  vec3f(0.0);
+
+    // When film and substrate IORs match, R1=0 and there is no second-interface reflection.
+    // Return the first-interface Fresnel only — the thin film is optically absent.
+    // Without this guard two bugs combine to produce spurious colour even when R1=0:
+    //   1. Schlick with F90=1 gives R23=(1-cosTheta)^5 instead of 0 for matched IORs.
+    //   2. clamp(R12*R23, 1e-5, ...) forces r123=sqrt(1e-5)=0.003 non-zero, and
+    //      evalSensitivity then amplifies that into visible interference fringes.
+    let maxR1: f32 = max(R1.r, max(R1.g, R1.b));
+    if (maxR1 < 1e-6) {
+        return max(vec3f(R12), vec3f(0.0));
+    }
+
+    var R23: vec3f = fresnelSchlickGGXVec3(cosTheta2, R1, vec3f(1.));
+    var phi23: vec3f = vec3f(0.0);
     if (baseIOR[0] < iridescenceIOR) {
         phi23[0] = PI;
     }
@@ -234,12 +307,12 @@ fn evalIridescence(outsideIOR: f32, eta2: f32, cosTheta1: f32, thinFilmThickness
 
     // Phase shift
     var opd: f32 = 2.0 * iridescenceIOR * thinFilmThickness * cosTheta2;
-    var phi: vec3f =  vec3f(phi21) + phi23;
+    var phi: vec3f = vec3f(phi21) + phi23;
 
     // Compound terms
     var R123: vec3f = clamp(R12 * R23, vec3f(1e-5), vec3f(0.9999));
     var r123: vec3f = sqrt(R123);
-    var Rs: vec3f = (T121 * T121) * R23 / ( vec3f(1.0) - R123);
+    var Rs: vec3f = (T121 * T121) * R23 / (vec3f(1.0) - R123);
 
     // Reflectance term for m = 0 (DC term amplitude)
     var C0: vec3f = R12 + Rs;
@@ -250,13 +323,14 @@ fn evalIridescence(outsideIOR: f32, eta2: f32, cosTheta1: f32, thinFilmThickness
     for (var m: i32 = 1; m <= 2; m++)
     {
         Cm *= r123;
-        var Sm: vec3f = 2.0 * evalSensitivity( f32(m) * opd,  f32(m) * phi);
+        var Sm: vec3f = 2.0 * evalSensitivity(f32(m) * opd, f32(m) * phi);
         I += Cm * Sm;
     }
 
     // Since out of gamut colors might be produced, negative color values are clamped to 0.
-    return max(I,  vec3f(0.0));
+    return max(I, vec3f(0.0));
 }
+
 #endif
 
 // ______________________________________________________________________
@@ -420,6 +494,42 @@ fn normalDistributionFunction_TrowbridgeReitzGGX(NdotH: f32, alphaG: f32) -> f32
 //
 //                              DiffuseBRDF
 // ______________________________________________________________________
+const constant1_FON: f32 = 0.5f - 2.0f / (3.0f * PI);
+const constant2_FON: f32 = 2.0f / 3.0f - 28.0f / (15.0f * PI);
+
+// Fujii Oren-Nayar (FON) directional albedo (approximate).
+fn E_FON_approx(mu: f32, roughness: f32) -> f32
+{
+    var sigma: f32 = roughness; // FON sigma prime
+    var mucomp: f32 = 1.0f - mu;
+    var mucomp2: f32 = mucomp * mucomp;
+    const Gcoeffs: mat2x2f = mat2x2f(0.0571085289f, -0.332181442f,
+                               0.491881867f, 0.0714429953f);
+    var GoverPi: f32 = dot(Gcoeffs * vec2f(mucomp, mucomp2), vec2f(1.0f, mucomp2));
+    return (1.0f + sigma * GoverPi) / (1.0f + constant1_FON * sigma);
+}
+
+fn diffuseBRDF_EON(albedo: vec3f, roughness: f32, NdotL: f32, NdotV: f32, LdotV: f32) -> vec3f
+{
+    var rho: vec3f = albedo;
+    var sigma: f32 = roughness;                            // FON sigma prime
+    var mu_i: f32 = NdotL;                            // input angle cos
+    var mu_o: f32 = NdotV;                            // output angle cos
+    var s: f32 = LdotV - mu_i * mu_o;    // QON s term
+    var sovertF: f32 = select(s, s / max(mu_i, mu_o), s > 0.0f); // FON s/t
+    var AF: f32 = 1.0f / (1.0f + constant1_FON * sigma);   // FON A coeff.
+    var f_ss: vec3f = (rho * RECIPROCAL_PI) * AF * (1.0f + sigma * sovertF); // single-scatter
+    var EFo: f32 = E_FON_approx(mu_o, sigma);      // FON wo albedo (approx)
+    var EFi: f32 = E_FON_approx(mu_i, sigma);      // FON wi albedo (approx)
+    var avgEF: f32 = AF * (1.0f + constant2_FON * sigma);  // avg. albedo
+    var rho_ms: vec3f = (rho * rho) * avgEF / (vec3f(1.0f) - rho * (1.0f - avgEF));
+    const eps: f32 = 1.0e-7f;
+    var f_ms: vec3f = (rho_ms * RECIPROCAL_PI) * max(eps, 1.0f - EFo) // multi-scatter lobe
+                                 * max(eps, 1.0f - EFi)
+                                 / max(eps, 1.0f - avgEF);
+    return (f_ss + f_ms);
+}
+
 
 // Disney diffuse term
 // https://blog.selfshadow.com/publications/s2012-shading-course/burley/s2012_pbs_disney_brdf_notes_v3.pdf
@@ -454,3 +564,5 @@ fn diffuseBRDF_Burley(NdotL: f32, NdotV: f32, VdotH: f32, roughness: f32) -> f32
         return saturate((NdotL + w) * invt2);
     }
 #endif
+
+#endif // PBR_VERTEX_SHADER

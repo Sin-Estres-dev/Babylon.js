@@ -1,7 +1,7 @@
 import * as React from "react";
-import type { BaseTexture } from "core/Materials/Textures/baseTexture";
-import type { IPixelData } from "./textureCanvasManager";
-import type { ISize } from "core/Maths/math.size";
+import { type BaseTexture } from "core/Materials/Textures/baseTexture";
+import { type IPixelData } from "./textureCanvasManager";
+import { type ISize } from "core/Maths/math.size";
 
 interface IPropertiesBarProps {
     texture: BaseTexture;
@@ -67,7 +67,9 @@ export class PropertiesBar extends React.PureComponent<IPropertiesBarProps, IPro
     private _getNewDimension(oldDim: number, newDim: any) {
         if (!isNaN(newDim)) {
             if (parseInt(newDim) > 0) {
-                if (Number.isInteger(parseInt(newDim))) return parseInt(newDim);
+                if (Number.isInteger(parseInt(newDim))) {
+                    return parseInt(newDim);
+                }
             }
         }
         return oldDim;

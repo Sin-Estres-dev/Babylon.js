@@ -1,5 +1,5 @@
-import type { TypedArray } from "core/types";
-import type { AccessorComponentType, AccessorType, IAccessor, IBufferView } from "babylonjs-gltf2interface";
+import { type TypedArray } from "core/types";
+import { type AccessorComponentType, type AccessorType, type IAccessor, type IBufferView } from "babylonjs-gltf2interface";
 import { DataWriter } from "./dataWriter";
 
 type TypedArrayForglTF = Exclude<TypedArray, Float64Array | BigInt64Array | BigUint64Array>;
@@ -8,9 +8,13 @@ interface IPropertyWithBufferView {
     bufferView?: number;
 }
 
-function getHighestByteAlignment(byteLength: number): number {
-    if (byteLength % 4 === 0) return 4;
-    if (byteLength % 2 === 0) return 2;
+function GetHighestByteAlignment(byteLength: number): number {
+    if (byteLength % 4 === 0) {
+        return 4;
+    }
+    if (byteLength % 2 === 0) {
+        return 2;
+    }
     return 1;
 }
 
@@ -39,7 +43,7 @@ export class BufferManager {
      * @param bufferViews The list of bufferViews to be populated while writing the binary
      * @returns The binary buffer
      */
-    public generateBinary(bufferViews: IBufferView[]): Uint8Array {
+    public generateBinary(bufferViews: IBufferView[]): Uint8Array<ArrayBuffer> {
         // Construct a DataWriter with the total byte length to prevent resizing
         let totalByteLength = 0;
         this._bufferViewToData.forEach((data) => {
@@ -48,7 +52,7 @@ export class BufferManager {
         const dataWriter = new DataWriter(totalByteLength);
 
         // Order the bufferViews in descending order of their alignment requirements
-        const orderedBufferViews = Array.from(this._bufferViewToData.keys()).sort((a, b) => getHighestByteAlignment(b.byteLength) - getHighestByteAlignment(a.byteLength));
+        const orderedBufferViews = Array.from(this._bufferViewToData.keys()).sort((a, b) => GetHighestByteAlignment(b.byteLength) - GetHighestByteAlignment(a.byteLength));
 
         // Fill in the bufferViews list and missing bufferView index references while writing the binary
         for (const bufferView of orderedBufferViews) {

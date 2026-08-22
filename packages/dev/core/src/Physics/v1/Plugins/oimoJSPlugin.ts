@@ -1,13 +1,13 @@
-import type { IPhysicsEnabledObject } from "../physicsImpostor";
-import { PhysicsImpostor } from "../physicsImpostor";
-import type { IMotorEnabledJoint, DistanceJointData, SpringJointData } from "../physicsJoint";
-import { PhysicsJoint } from "../physicsJoint";
-import type { AbstractMesh } from "../../../Meshes/abstractMesh";
-import { Vector3, Quaternion } from "../../../Maths/math.vector";
-import type { Nullable } from "../../../types";
+/* eslint-disable @typescript-eslint/no-unsafe-return */
+/* eslint-disable @typescript-eslint/naming-convention */
+import { type IPhysicsEnabledObject, PhysicsImpostor } from "../physicsImpostor.pure";
+import { type IMotorEnabledJoint, type DistanceJointData, type SpringJointData, PhysicsJoint } from "../physicsJoint";
+import { type AbstractMesh } from "../../../Meshes/abstractMesh";
+import { Vector3, Quaternion } from "../../../Maths/math.vector.pure";
+import { type Nullable } from "../../../types";
 import { Logger } from "../../../Misc/logger";
 import { PhysicsRaycastResult } from "../../physicsRaycastResult";
-import type { IPhysicsEnginePlugin, PhysicsImpostorJoint } from "../IPhysicsEnginePlugin";
+import { type IPhysicsEnginePlugin, type PhysicsImpostorJoint } from "../IPhysicsEnginePlugin";
 import { Epsilon } from "../../../Maths/math.constants";
 
 declare let OIMO: any;
@@ -154,7 +154,7 @@ export class OimoJSPlugin implements IPhysicsEnginePlugin {
 
             for (const i of impostors) {
                 if (!i.object.rotationQuaternion) {
-                    return;
+                    continue;
                 }
                 //get the correct bounding box
                 const oldQuaternion = i.object.rotationQuaternion;

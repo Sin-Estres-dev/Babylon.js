@@ -1,17 +1,24 @@
 import { Observable } from "core/Misc/observable";
-import type { Scene } from "core/scene";
-import type { Nullable } from "core/types";
+import { type Scene } from "core/scene";
+import { type Nullable } from "core/types";
 import { RuntimeAnimation } from "./runtimeAnimation";
-import { Animation } from "./animation";
+import { Animation } from "./animation.pure";
 import { PrecisionDate } from "core/Misc/precisionDate";
-import { Matrix, Quaternion, TmpVectors, Vector3 } from "core/Maths/math.vector";
-import type { Bone } from "core/Bones/bone";
-import type { Node } from "../node";
+import { Matrix, Quaternion, TmpVectors, Vector3 } from "core/Maths/math.vector.pure";
+import { type Bone } from "core/Bones/bone";
+import { type Node } from "../node";
 
 /**
  * Class used to store an actual running animation
  */
 export class Animatable {
+    /**
+     * If true, the animatable will be processed even if it is considered actively paused (weight of 0 and previous weight of 0).
+     * This can be used to force the full processing of paused animatables in the animation engine.
+     * Default is false.
+     */
+    public static ProcessPausedAnimatables = false;
+
     private _localDelayOffset: Nullable<number> = null;
     private _pausedDelay: Nullable<number> = null;
     private _manualJumpDelay: Nullable<number> = null;
@@ -397,8 +404,8 @@ export class Animatable {
      * Wait asynchronously for the animation to end
      * @returns a promise which will be fulfilled when the animation ends
      */
-    public waitAsync(): Promise<Animatable> {
-        return new Promise((resolve) => {
+    public async waitAsync(): Promise<Animatable> {
+        return await new Promise((resolve) => {
             this.onAnimationEndObservable.add(
                 () => {
                     resolve(this);
@@ -432,14 +439,14 @@ export class Animatable {
         }
 
         if (this._manualJumpDelay !== null) {
-            this._localDelayOffset += this._manualJumpDelay;
+            this._localDelayOffset += this.speedRatio < 0 ? -this._manualJumpDelay : this._manualJumpDelay;
             this._manualJumpDelay = null;
             this._frameToSyncFromJump = null;
         }
 
         this._goToFrame = null;
 
-        if (this._weight === 0 && this._previousWeight === 0) {
+        if (!Animatable.ProcessPausedAnimatables && this._weight === 0 && this._previousWeight === 0) {
             // We consider that an animatable with a weight === 0 is "actively" paused
             return true;
         }
@@ -505,7 +512,7 @@ function ProcessLateAnimationBindingsForMatrices(holder: {
     const originalAnimation = holder.animations[0];
     const originalValue = holder.originalValue;
 
-    let scale = 1;
+    let scale: number;
     let skipOverride = false;
     if (holder.totalWeight < 1.0) {
         // We need to mix the original value in
@@ -643,7 +650,7 @@ function ProcessLateAnimationBindingsForQuaternions(
         // https://gamedev.stackexchange.com/questions/62354/method-for-interpolation-between-3-quaternions
 
         let cumulativeAmount = 0;
-        for (let index = 0; index < quaternions.length; ) {
+        for (let index = 0; index < quaternions.length;) {
             if (!index) {
                 Quaternion.SlerpToRef(quaternions[index], quaternions[index + 1], weights[index + 1] / (weights[index] + weights[index + 1]), refQuaternion);
                 cumulativeQuaternion = refQuaternion;
@@ -668,7 +675,7 @@ function ProcessLateAnimationBindingsForQuaternions(
         Quaternion.SlerpToRef(cumulativeQuaternion, TmpVectors.Quaternion[0], runtimeAnimation.weight, cumulativeQuaternion);
     }
 
-    return cumulativeQuaternion!;
+    return cumulativeQuaternion;
 }
 
 /** @internal */
